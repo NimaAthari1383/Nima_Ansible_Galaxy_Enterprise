@@ -1,0 +1,36 @@
+---
+- name: Wait for the worker to finish applying the staged policy
+  ansible.builtin.command:
+    argv: [test, -f, "{{ ssh_bootstrap_tx.stdout }}/{{ ssh_bootstrap_expected_worker }}.done"]
+  register: ssh_bootstrap_worker_status
+  until: ssh_bootstrap_worker_status.rc == 0
+  retries: 5
+  delay: 2
+  changed_when: false
+
+- name: Read the actual server port of a fresh SSH connection
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  changed_when: false
+  register: ssh_bootstrap_verified_session
+
+- name: Confirm sudo on the new connection
+  ansible.builtin.command: id -u
+  changed_when: false
+  register: ssh_bootstrap_verified_uid
+
+- name: Check listeners on both ports
+  ansible.builtin.command:
+    argv: [ss, -H, -ltn, '( sport = :22 or sport = :8090 )']
+  changed_when: false
+  register: ssh_bootstrap_verified_listeners
+
+- name: Require the expected management connection and listening sockets
+  ansible.builtin.assert:
+    that:
+      - ssh_bootstrap_verified_session.stdout.split() | length == 4
+      - ssh_bootstrap_verified_session.stdout.split()[2] == ssh_bootstrap_listen_address
+      - ssh_bootstrap_verified_session.stdout.split()[3] == '8090'
+      - ssh_bootstrap_verified_uid.stdout == '0'
+      - (ssh_bootstrap_listen_address ~ ':8090') in ssh_bootstrap_verified_listeners.stdout
+      - (':22 ' in (ssh_bootstrap_verified_listeners.stdout_lines | join(' ') ~ ' ')) == (ssh_bootstrap_expected_old_listener | bool)

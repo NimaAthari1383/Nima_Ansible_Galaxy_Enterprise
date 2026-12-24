@@ -3,7 +3,7 @@
   ansible.builtin.assert:
     that:
       - nginx_setup_auth_password | length > 0
-    fail_msg: nginx_setup_auth_password must be provided by Vault or an AWX credential.
+    fail_msg: nginx_setup_auth_password must be provided through Ansible Vault or a runtime secret provider.
   no_log: true
 
 - name: Install htpasswd dependency package

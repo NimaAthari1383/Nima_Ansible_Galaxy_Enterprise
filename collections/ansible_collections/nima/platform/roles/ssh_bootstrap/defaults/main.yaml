@@ -3,11 +3,10 @@ ssh_bootstrap_target_user: nima
 ssh_bootstrap_target_home: "/home/{{ ssh_bootstrap_target_user }}"
 ssh_bootstrap_port: 8090
 ssh_bootstrap_manage_authorized_keys: false
-ssh_bootstrap_manage_authorized_keys: false
 ssh_bootstrap_add_authorized_keys_file: true
 ssh_bootstrap_authorized_keys_url: "http://192.168.252.20/authorized_keys"
 ssh_bootstrap_authorized_keys_url_username: "webadmin"
-ssh_bootstrap_authorized_keys_url_password: "e52ZuNWY4KxF4WhLELUD"
+ssh_bootstrap_authorized_keys_url_password: ""
 ssh_bootstrap_authorized_keys_validate_certs: true
 ssh_bootstrap_sshd_config:
   PermitRootLogin: prohibit-password

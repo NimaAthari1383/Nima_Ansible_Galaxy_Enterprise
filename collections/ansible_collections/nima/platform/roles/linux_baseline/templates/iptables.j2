@@ -5,7 +5,8 @@
 :OUTPUT ACCEPT [0:0]
 :POSTROUTING ACCEPT [0:0]
 
-# Invalid TCP packets
+######################################## Invalid TCP packets #############################
+
 -A PREROUTING -p tcp -m tcp --tcp-flags FIN,SYN,RST,PSH,ACK,URG NONE -j DROP
 -A PREROUTING -p tcp -m tcp --tcp-flags FIN,SYN FIN,SYN -j DROP
 -A PREROUTING -p tcp -m tcp --tcp-flags SYN,RST SYN,RST -j DROP
@@ -30,48 +31,59 @@ COMMIT
 :CHECK_INPUT - [0:0]
 :CHECK_OUTPUT - [0:0]
 
-# Chain Jumps
+######################################## Chain Jumps ######################################
+
 -A INPUT -j CHECK_INPUT
 -A OUTPUT -j CHECK_OUTPUT
 
-# Allow Established Connections
+######################################## Allow Established Connections ####################
+
 -A CHECK_INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT
 # Allow All Input Connections From Specific Interface
 #-A CHECK_INPUT -i enp0s8 -j ACCEPT
 
-# Allow Specific Interfaces
+######################################## Allow Specific Interfaces ########################
+
 {% for net in linux_baseline_iptables.network_adapter_access | default([]) %}
 -A CHECK_INPUT -i {{ net }} -j ACCEPT
 {% endfor %}
 
-# Allow SSH Only From Trusted IPs
-{% for ip in linux_baseline_iptables.trusted_ip | default([]) %}
--A CHECK_INPUT -p tcp -m tcp --dport {{ linux_baseline_sshd_config.Port | default('22') }} -s {{ ip }} -j ACCEPT -m comment --comment "SSH Allowed IP"
+######################################## Allow SSH Only From Trusted IPs ##################
 
+{% set ssh_ports = ssh_bootstrap_firewall_candidate_ports | default(linux_baseline_ssh_firewall_ports | default([linux_baseline_sshd_config.Port | default(22), 22])) | map('int') | unique | list %}
+{% for ip in (linux_baseline_ssh_firewall_trusted_ips | default(linux_baseline_iptables.trusted_ip | default([]))) | unique %}
+{% for port in ssh_ports %}
+-A CHECK_INPUT -p tcp -m tcp --dport {{ port }} -s {{ ip }} -j ACCEPT -m comment --comment "SSH Allowed IP"
+{% endfor %}
 {% endfor %}
 
-# Add Custome Rules
+######################################## Add Custome Rules ################################
+
 {% for rule in linux_baseline_iptables_extra_rules | default([]) %}
 {{ rule }}
 {% endfor %}
 
-# Standard TCP Allow
+######################################## Standard TCP Allow ###############################
+
 {% for tcp in linux_baseline_iptables.tcp_port_access | default([]) %}
 -A CHECK_INPUT -p tcp -m tcp --dport {{ tcp }} -j ACCEPT
 {% endfor %}
 
-# Standard UDP Allow
+######################################## Standard UDP Allow ###############################
+
 {% for udp in linux_baseline_iptables.udp_port_access | default([]) %}
 -A CHECK_INPUT -p udp -m udp --dport {{ udp }} -j ACCEPT
 {% endfor %}
 
-# ICMP Allow
+######################################## ICMP Allow #######################################
+
 #-A CHECK_INPUT -p icmp -s 192.168.252.20/32 -j ACCEPT
 {% for trusted_icmp_ip in linux_baseline_iptables.icmp_access | default([]) %}
 -A CHECK_INPUT -p icmp -s {{ trusted_icmp_ip }} -j ACCEPT -m comment --comment "ICMP Allowed For Trusted IPs"
 {% endfor %}
 
-# Trusted Ranges
+######################################## Trusted Ranges ###################################
+
 {% for range in linux_baseline_iptables.trusted_ip_range | default([]) %}
 -A CHECK_INPUT -s {{ range }} -j ACCEPT -m comment --comment "Trusted Range"
 {% endfor %}

@@ -4,6 +4,50 @@
   gather_facts: false
   become: false
   serial: 1
+  pre_tasks:
+    - name: Select a bootstrap port for the opted-in lab
+      tags: [always]
+      when: ssh_bootstrap_safe_cutover | default(false) | bool
+      block:
+        - name: Limit the transactional SSH cutover to the lab host
+          ansible.builtin.assert:
+            that: inventory_hostname == 'ubuntu-test-1'
+
+        - name: Reject a fixed connection override before making remote changes
+          ansible.builtin.assert:
+            that:
+              - (ansible_port | int) == -1
+              - ansible_ssh_args == 'nima-ssh-precedence-check'
+            fail_msg: Do not supply ansible_port or ansible_ssh_args as extra vars for this run.
+          vars:
+            ansible_port: -1
+            ansible_ssh_args: nima-ssh-precedence-check
+
+        - name: Check whether the final SSH port is already available
+          ansible.builtin.wait_for:
+            host: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+            port: 8090
+            timeout: 4
+            connect_timeout: 2
+          delegate_to: localhost
+          become: false
+          check_mode: false
+          register: ssh_bootstrap_final_probe
+          ignore_errors: true
+
+        - name: Use port 22 on fresh installations and 8090 on completed installations
+          ansible.builtin.set_fact:
+            ansible_port: "{{ 22 if ssh_bootstrap_final_probe is failed else 8090 }}"
+            ssh_bootstrap_initial_port: "{{ 22 if ssh_bootstrap_final_probe is failed else 8090 }}"
+            ansible_ssh_args: '-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8'
+
+        - name: Reject extra variables that prevent switching connections
+          ansible.builtin.assert:
+            that:
+              - (ansible_port | int) == (ssh_bootstrap_initial_port | int)
+              - ansible_ssh_args == '-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8'
+            fail_msg: Do not supply ansible_port or override ansible_ssh_args for this run.
+
   roles:
     - role: nima.platform.privileged_access
       tags: [bootstrap, access]

@@ -1,0 +1,5 @@
+---
+# Lab policy. These choices are deliberately inventory-scoped, not role defaults.
+linux_baseline_manage_root_bashrc: true
+
+linux_baseline_grub_install_device: /dev/sda

@@ -1,8 +1,8 @@
 # Secrets
 
-No real secret belongs in Git, role defaults, inventory host vars, Execution Environment files, or command-line arguments.
+No real secret belongs in Git, role defaults, plaintext inventory files, command-line arguments, logs, or generated artifacts.
 
-The control project expects these runtime variables when the related feature is enabled:
+The automation may consume runtime variables such as:
 
 ```yaml
 secret_platform_http_proxy: ""
@@ -12,10 +12,18 @@ secret_loki_password: ""
 secret_nginx_auth_password: ""
 ```
 
-`inventories/lab/group_vars/all/secret.example.yml` is only a schema/example with empty values.
+Start from [`runtime-secrets.example.yml`](examples/runtime-secrets.example.yml), copy it to a protected path outside the repository, populate it securely, encrypt it with Ansible Vault, or use a secret manager lookup. Example:
 
-For AWX, create the Custom Credential Type from the examples under `awx/credential-types/` and attach that credential to the Job Template. Machine login details belong in an AWX Machine Credential.
+```bash
+ansible-vault create /secure/path/lab-secrets.yml
+ansible-playbook -i inventories/lab/hosts.yml playbooks/baseline.yml \
+  --ask-vault-pass --extra-vars @/secure/path/lab-secrets.yml
+```
 
-For local CLI use, inject secrets with an encrypted vars file outside Git, a secret manager lookup, or another secure runtime mechanism. Avoid `-e secret=value` because process listings and shell history have an unfortunate habit of remembering things humans hoped they would forget.
+Prefer a protected password file or an approved secret manager over typing passwords into shell commands. Never place secrets directly in `-e key=value`, because shell history and process listings may expose them.
 
-The original uploaded archive contained plaintext secrets. Rotate those source credentials before deployment.
+## Existing local secret files
+
+The cleanup preserves the existing Lab and Production `secret.yml` files locally as requested. They are excluded from Git going forward, but they are still plaintext and must not be used as a long-term secret-management solution. The file-service credential previously appeared in Git history and must be rotated. The Vagrant private key in Git history must also be considered exposed and replaced. No rotation or remote history rewrite is performed by this cleanup.
+
+AWX bootstrap secret material is moved into `.local-secrets/` and retained locally; that directory is ignored by Git. It is obsolete for the new architecture and should be securely retired after any required credentials have been rotated.

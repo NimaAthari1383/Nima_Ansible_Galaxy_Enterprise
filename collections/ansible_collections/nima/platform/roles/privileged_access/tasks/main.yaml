@@ -1,7 +1,8 @@
 ---
-- name: Change Ansible Port & User Variable 
+- name: Change Ansible Port & User Variable
   set_fact:
     ansible_port: 22
+  when: not (ssh_bootstrap_safe_cutover | default(false) | bool)
   tags:
     - priviledged_access-config
 

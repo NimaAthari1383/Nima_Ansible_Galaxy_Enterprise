@@ -11,7 +11,7 @@
           - target_hosts | default('all') != 'all'
         fail_msg: >-
           network.yml requires an explicit target_hosts value and refuses target_hosts=all.
-          In AWX expose target_hosts as a required Survey field.
+          The local runner must require an explicit target_hosts value before execution.
 
 - name: Configure explicitly targeted network interfaces
   hosts: "{{ target_hosts | default('__network_target_not_set__') }}"

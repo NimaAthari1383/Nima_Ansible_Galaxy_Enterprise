@@ -1,12 +1,17 @@
 # Validation
 
-The repository provides four validation layers through `make validate`:
+The repository provides these validation layers through `make validate`:
 
-1. `ansible-inventory --graph` verifies inventory parsing.
-2. `yamllint` checks YAML style and structural errors.
-3. `ansible-lint` checks playbooks and the local collection.
-4. `ansible-playbook --syntax-check` checks every playbook against the selected inventory.
+1. `scripts/validate_structure.py` checks YAML/Jinja syntax, local role references, static task imports, file sources, collection metadata and secret-safety rules.
+2. `ansible-inventory --graph` verifies inventory parsing.
+3. `yamllint` checks YAML style and structural errors.
+4. `ansible-lint` checks Playbooks and the local collection.
+5. `ansible-playbook --syntax-check` checks every top-level Playbook against the selected inventory.
 
-CI repeats the same checks and additionally builds the Galaxy collection artifact.
+Run validation before any execution. For operational changes, also run the selected Playbook in check mode with a narrow `--limit`, inspect the diff, and obtain explicit operator approval before applying it.
 
-For a production promotion pipeline, add Molecule/integration tests against disposable Debian/Ubuntu hosts and an image build/push stage for the Execution Environment.
+Molecule or disposable-VM integration tests can be added later. Vagrant remains available for local test infrastructure.
+
+## Interactive pipeline
+
+`make runner` watches non-ignored project files and runs the same `make validate` gate after a debounced change. A validation failure prevents execution prompts. A successful validation opens explicit Playbook, Inventory, target and tag selection, followed by check mode and a separate apply confirmation. The runner is local; it does not depend on GitLab, GitHub Actions, AWX or a container execution environment.

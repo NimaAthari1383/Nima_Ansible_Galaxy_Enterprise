@@ -7,7 +7,7 @@
     dest: /etc/default/grub.d/99-hardening-audit.cfg
     state: present
     create: true
-    mode: 0755
+    mode: "0755"
     owner: root
     group: root
   tags:
@@ -20,7 +20,7 @@
     regexp: "^action_mail_acct ="
     line: "action_mail_acct = {{ linux_baseline_auditd_action_mail_acct }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -31,7 +31,7 @@
     regexp: "^admin_space_left_action = "
     line: "admin_space_left_action = {{ linux_baseline_auditd_admin_space_left_action }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -42,7 +42,7 @@
     regexp: "^disk_error_action ="
     line: "disk_error_action = {{ linux_baseline_auditd_disk_error_action }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -53,7 +53,7 @@
     regexp: "^disk_full_action ="
     line: "disk_full_action = {{ linux_baseline_auditd_disk_full_action }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -64,7 +64,7 @@
     regexp: "^max_log_file ="
     line: "max_log_file = {{ linux_baseline_auditd_max_log_file }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -75,7 +75,7 @@
     regexp: "^max_log_file_action ="
     line: "max_log_file_action = {{ linux_baseline_auditd_max_log_file_action }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -86,7 +86,7 @@
     regexp: "^num_logs ="
     line: "num_logs = {{ linux_baseline_auditd_num_logs }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -97,7 +97,7 @@
     regexp: "^space_left ="
     line: "space_left = {{ linux_baseline_auditd_space_left }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -108,7 +108,7 @@
     regexp: "^space_left_action ="
     line: "space_left_action = {{ linux_baseline_auditd_space_left_action }}"
     dest: /etc/audit/auditd.conf
-    mode: 0640
+    mode: "0640"
     state: present
     create: 'no'
   tags: auditd-config
@@ -119,7 +119,7 @@
     src: hardening.rules.j2
     dest: /etc/audit/rules.d/hardening.rules
     backup: true
-    mode: 0600
+    mode: "0600"
     owner: root
     group: root
   when: linux_baseline_auditd_apply_audit_rules | bool

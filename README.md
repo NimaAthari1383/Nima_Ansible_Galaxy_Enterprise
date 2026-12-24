@@ -1,74 +1,94 @@
-# Ansible Galaxy + AWX Platform Automation
+# Nima Ansible Platform Automation
 
-This repository is an AWX-ready monorepo with a real Ansible Galaxy collection embedded beside thin control-plane playbooks and inventories.
+A local-first Ansible repository for managing Linux infrastructure. The repository keeps reusable automation in the `nima.platform` collection, environment-specific configuration in separate inventories, and orchestration in top-level Playbooks.
 
+This repository does not depend on AWX, Ansible Automation Platform, Ansible Builder, or Ansible Navigator. Ansible runs directly on the selected local execution host. An interactive local pipeline/runner is included in `runner/runner.py`. It watches project files, runs validation after a change, and then asks for the Playbook, inventory, host/group and task tag. It performs a check-mode run first and requires a separate explicit confirmation before applying changes. Check mode is a preview, not a hard security boundary; review tasks and modules that do not fully support it.
 
-> **AWX dependency model:** third-party collections are baked into the Execution Environment from `collections/requirements-ee.yml`. This repository intentionally has no `collections/requirements.yml`, so an AWX Project Sync does not contact Galaxy.
-
-## Layout
+## Repository layout
 
 ```text
 .
 ├── collections/
 │   ├── requirements.yml
-│   └── ansible_collections/nima/platform/   # reusable Galaxy collection
+│   └── ansible_collections/nima/platform/
 ├── inventories/
 │   ├── lab/hosts.yml
 │   ├── staging/hosts.yml
 │   └── production/hosts.yml
-├── playbooks/                               # thin orchestration only
-├── awx/                                     # AWX credential examples/runbook
+├── playbooks/
+├── scripts/validate_structure.py
 ├── docs/
-├── execution-environment.yml
+├── Vagrantfile
 ├── ansible.cfg
-└── Makefile
+├── Makefile
+├── requirements-dev.txt
+└── requirements-runtime.txt
 ```
 
-The collection exposes these FQCN roles:
+## Requirements
 
-- `nima.platform.linux_baseline`
-- `nima.platform.privileged_access`
-- `nima.platform.ssh_bootstrap`
-- `nima.platform.linux_network`
-- `nima.platform.docker_engine`
-- `nima.platform.nginx_setup`
-- `nima.platform.observability_agent`
+- Python 3.12 or newer (use a version supported by the pinned `ansible-core`).
+- Ansible Core `2.20.8`.
+- Git.
+- Vagrant and a supported provider (VirtualBox or libvirt) only when using the local lab VMs.
 
-## Local workflow
+## Initial setup
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+make dev-deps
+make runtime-deps
 make deps
-make validate
-make site ARGS='--check --diff --limit nginx-server-1'
 ```
 
-Build the reusable collection with `make build-collection` and the Execution Environment with `make build-ee`.
-
-## AWX workflow
-
-AWX resources are now converged as code with `playbooks/awx-controller.yml` and `awx/controller.yml`. Only bootstrap API authentication and encrypted secret inputs stay outside Git. See `docs/05-awx.md`.
-
-## Security notice
-
-The uploaded source archive contained plaintext credentials. They were removed from this refactor and are not present in the generated repository. Treat those original values as compromised and rotate them before using this project. Deleting a secret from the current tree does not remove it from an existing Git history.
-
-
-### Controller API proxy bypass
-
-The AWX controller API is an internal endpoint. `awx/controller.yml` defines `awx_controller_no_proxy`, and the bootstrap/reconcile playbooks export both `NO_PROXY` and `no_proxy`. Their preflight `uri` request also uses `use_proxy: false` and is forced to run in check mode, so `make awx-plan` validates the real TLS/API path instead of silently skipping it.
-
-## Reliable EE builds on proxied networks
-
-Public Galaxy is not contacted by the EE collection workflow. Pinned collection
-sources are fetched from GitHub, built into local artifacts, then installed
-offline inside the container build:
+## Validate before running
 
 ```bash
-EE_FETCH_PREFIX=proxychains4 make ee-vendor
-make build-ee EE_IMAGE=nima-platform-ee:1.0.0 ANSIBLE_BUILDER=/opt/ansible-builder-venv/bin/ansible-builder
+make validate
 ```
 
-See `docs/11-offline-ee-collections.md`.
+The validation target checks repository structure, inventory parsing, YAML style, Ansible lint, and Playbook syntax. These checks do not modify managed hosts.
+
+## Interactive change-triggered runner
+
+Install development dependencies (including `watchdog`) and start the watcher:
+
+```bash
+make runner
+```
+
+After a file changes, the runner debounces events, runs `make validate`, and only on success prompts for Playbook, Inventory, exact host/group target and an Ansible tag. It rejects `all` and `*`, runs `--check --diff` first, and requires `APPLY` (or `APPLY-PRODUCTION` for Production) before the real run. Stop it with `Ctrl+C`. For one manual cycle use `make runner-once`.
+
+Task selection is tag-based: a selected tag runs every task carrying that tag. Individual tasks without a unique tag cannot be selected separately yet; add explicit tags to those tasks before relying on fine-grained task selection.
+
+## Run a Playbook
+
+Always select the intended inventory and target explicitly, especially for production:
+
+```bash
+make list-playbooks
+make run PLAYBOOK=playbooks/baseline.yml INVENTORY=inventories/lab/hosts.yml ARGS='--check --diff --limit nginx-server-1'
+```
+
+After reviewing the check-mode output, run without `--check` only when you intend to apply the change.
+
+Convenience targets include `make bootstrap`, `make baseline`, `make docker`, `make nginx`, `make observability`, and `make zsh`.
+
+`playbooks/network.yml` requires an explicit `target_hosts` value and refuses `all` because network changes can interrupt management access.
+
+## Vagrant lab
+
+`Vagrantfile` is retained for local test machines. Existing `.vagrant/` machine state is local-only and must not be committed. The Vagrantfile no longer sets a fixed `nima:nima` password. If you explicitly need the optional `nima` account, provide `NIMA_VAGRANT_PASSWORD` through a secure local environment mechanism. Passwordless sudo is disabled unless `NIMA_VAGRANT_ALLOW_NOPASSWD_SUDO=1` is deliberately set for a disposable lab VM.
+
+The Vagrantfile edit does not alter an already-running VM. Its previously provisioned users and sudo rules remain unchanged until you explicitly reprovision it; do not run `vagrant provision` until those existing credentials and access requirements have been reviewed. Do not destroy or recreate an existing VM as part of repository cleanup.
+
+## Secrets
+
+Never commit plaintext passwords, tokens, private keys, or local secret files. Use Ansible Vault or a secret manager and keep password files outside Git. Existing local secret files are intentionally preserved during this cleanup, but the previously committed file-service credential and Vagrant private key must be treated as exposed and rotated. Removing a file from the current working tree does not erase it from Git history.
+
+See [Secrets](docs/03-secrets.md) and [Inventory design](docs/02-inventory.md).
+
+## Collection
+
+The maintained collection is `nima.platform`. Third-party runtime dependencies are declared in `collections/requirements.yml` and installed with `make deps`. Build the local collection artifact with `make build-collection`.

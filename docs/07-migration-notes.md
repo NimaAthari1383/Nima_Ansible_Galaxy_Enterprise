@@ -1,18 +1,28 @@
 # Migration notes
 
-The uploaded project was already partly refactored, but its documentation, Makefile and CI described a different directory layout than the files actually used. This version makes the repository internally consistent.
+This cleanup removes the former AWX control-plane integration and Ansible Builder Execution Environment workflow. The repository is now local-first and uses Ansible Core directly on the selected execution host, with a file watcher and interactive approval runner.
 
-Key compatibility changes:
+## Removed
 
-- `nima.platform.nginx` was corrected to `nima.platform.nginx_setup`.
-- Docker variables are now `docker_engine_*`.
-- Nginx variables are now `nginx_setup_*`.
-- Observability variables are now `observability_agent_*`.
-- Linux baseline variables are now `linux_baseline_*`.
-- Privileged users use `privileged_access_sudo_users`.
-- SSH migration variables use `ssh_bootstrap_*`.
-- The old plaintext `vault.yml` was removed.
-- Third-party `community.general` source is no longer vendored into this repository.
-- `ELK` mode no longer silently succeeds while doing nothing; it fails with an implementation message.
+- AWX controller definitions, credential schemas, bootstrap/reconcile playbooks and AWX API scripts.
+- AWX-specific Galaxy dependency and offline vendor workflow.
+- Ansible Builder, Navigator and Execution Environment configuration.
+- GitLab CI configuration; the selected direction is a custom local runner, which will be implemented separately.
 
-The lab inventory retains the current host/group topology. Disruptive role defaults are safe, while lab-specific opt-ins are placed in `inventories/lab/group_vars/all/platform.yml`.
+## Retained
+
+- The `nima.platform` collection and its roles.
+- Lab, staging and production inventories.
+- Operational playbooks and tags.
+- Vagrantfile and existing local Vagrant machine state.
+- Local secret files and local runtime data, outside Git.
+
+## Compatibility notes
+
+- `collections/requirements-ee.yml` is now `collections/requirements.yml`.
+- `requirements-ee.txt` is now `requirements-runtime.txt`.
+- The Makefile exposes a generic `make run PLAYBOOK=...` target and only references Playbooks that exist.
+- The old `site` target was removed because `playbooks/site.yml` does not exist.
+- The existing local changes and untracked inventory documentation from the baseline are retained.
+
+No remote Git history is rewritten and no credentials are rotated by this cleanup. Previously committed credentials and private keys must be treated as exposed.

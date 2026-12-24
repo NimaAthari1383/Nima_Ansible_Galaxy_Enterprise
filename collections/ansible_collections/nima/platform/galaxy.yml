@@ -19,6 +19,8 @@ dependencies:
   ansible.posix: ">=2.2.2,<3.0.0"
 build_ignore:
   - .git
-  - .gitlab-ci.yml
+  - .vagrant
+  - .local-secrets
+  - .local-archive
   - artifacts
   - molecule

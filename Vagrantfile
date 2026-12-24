@@ -5,11 +5,36 @@ ENV['VAGRANT_NO_PARALLEL'] = 'yes'
 
 Vagrant.configure(2) do |config|
 
-  config.vm.provision "shell", inline: <<-SHELL
-    sudo useradd -m -s /bin/bash nima || true
-    echo "nima:nima" | sudo chpasswd    # Add user `nima` with password `nima`
-    echo "nima ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/nima
-  SHELL
+  # Optional local account provisioning. No fixed password or implicit NOPASSWD sudo.
+  # Set NIMA_VAGRANT_PASSWORD through a secure local environment mechanism only when needed.
+  config.vm.provision "shell",
+    env: {
+      "NIMA_VAGRANT_PASSWORD" => ENV.fetch("NIMA_VAGRANT_PASSWORD", ""),
+      "NIMA_VAGRANT_ALLOW_NOPASSWD_SUDO" => ENV.fetch("NIMA_VAGRANT_ALLOW_NOPASSWD_SUDO", "0")
+    },
+    inline: <<-SHELL
+      set -eu
+      if [ -n "$NIMA_VAGRANT_PASSWORD" ]; then
+        if ! id nima >/dev/null 2>&1; then
+          useradd -m -s /bin/bash nima
+        fi
+        printf '%s:%s\n' nima "$NIMA_VAGRANT_PASSWORD" | chpasswd
+        usermod -aG sudo nima
+        if [ -f /home/vagrant/.ssh/authorized_keys ]; then
+          install -d -o nima -g nima -m 0700 /home/nima/.ssh
+          install -o nima -g nima -m 0600 /home/vagrant/.ssh/authorized_keys /home/nima/.ssh/authorized_keys
+        fi
+        if [ "$NIMA_VAGRANT_ALLOW_NOPASSWD_SUDO" = "1" ]; then
+          printf '%s\n' 'nima ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/nima
+          chmod 0440 /etc/sudoers.d/nima
+          visudo -cf /etc/sudoers.d/nima
+        else
+          rm -f /etc/sudoers.d/nima
+        fi
+      else
+        echo "NIMA_VAGRANT_PASSWORD not set; optional nima account provisioning skipped."
+      fi
+    SHELL
   # config.disksize.size = '50GB'
 
   Nodes1 = 0
@@ -108,29 +133,7 @@ Vagrant.configure(2) do |config|
       vb.cpus = 4
       vb.gui = false
     end
-    # Create management user
-    asma_wp_test.vm.provision "shell", inline: <<-SHELL
-      set -eu
-      if ! id nima >/dev/null 2>&1; then
-        useradd -m -s /bin/bash nima
-      fi
-      usermod -s /bin/bash nima
-      usermod -aG sudo nima
-      echo 'nima:nima' | chpasswd
-      printf '%s\\n' 'nima ALL=(ALL) NOPASSWD:ALL' \
-        > /etc/sudoers.d/nima
-      chmod 0440 /etc/sudoers.d/nima
-      visudo -cf /etc/sudoers.d/nima
-      echo "Provisioning completed successfully"
-    SHELL
-    # AWX trigger - Disabled during initial setup
-    # asma_wp_test.trigger.after :up do |trigger|
-    #   trigger.name = "Launch AWX automation"
-    #   trigger.info = "Launching AWX after Vagrant up"
-    #   trigger.run = {
-    #     path: "scripts/trigger-awx.sh"
-    #   }
-    # end
+    # Optional nima account provisioning is defined once above and requires an explicit local secret.
   end
 
   # config.vm.provision "ansible" do |ansible|

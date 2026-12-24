@@ -1,6 +1,6 @@
 ---
 
-# project directory
+# Project Directory
 REPO_DIRE_NAME: /opt/services
 
 # `nexus3`, `gitlab`, and `traefik` Docker Image Address & Version

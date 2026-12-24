@@ -1,0 +1,171 @@
+---
+- name: Verify the initial SSH connection on port 22
+  hosts: ubuntu-test-1
+  gather_facts: false
+  vars:
+    ansible_port: 22
+    ansible_ssh_args: '-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8'
+  tasks:
+    - name: Read the actual server port of this SSH session
+      ansible.builtin.command: printenv SSH_CONNECTION
+      become: false
+      register: initial_ssh
+      changed_when: false
+    - name: Require that the first play used port 22
+      ansible.builtin.assert:
+        that:
+          - (initial_ssh.stdout.split() | last) == '22'
+
+- name: Verify a fresh management connection on port 8090
+  hosts: ubuntu-test-1
+  gather_facts: false
+  vars:
+    ansible_port: 8090
+    ansible_ssh_args: '-o ControlMaster=no -o ControlPath=none -o ConnectTimeout=8'
+  tasks:
+    - name: Read the actual server port of the new SSH session
+      ansible.builtin.command: printenv SSH_CONNECTION
+      become: false
+      register: target_ssh
+      changed_when: false
+    - name: Verify sudo on the new port
+      ansible.builtin.command: id -u
+      become: true
+      register: target_uid
+      changed_when: false
+    - name: Require the new port and root access
+      ansible.builtin.assert:
+        that:
+          - (target_ssh.stdout.split() | last) == '8090'
+          - target_uid.stdout == '0'
+        success_msg: 'SSH and sudo verified on port 8090'
+
+    - name: Read the verified firewall rules used at boot
+      ansible.builtin.slurp:
+        src: /etc/iptables/rules.v4
+      become: true
+      register: boot_firewall
+
+    - name: Prepare and validate the 8090-only firewall candidate
+      become: true
+      vars:
+        boot_rules: "{{ boot_firewall.content | b64decode }}"
+        old_ssh_rule: '(?m)^-A CHECK_INPUT -p tcp -m tcp --dport 22 -s (?:192\.168\.252\.20|192\.168\.252\.35|192\.168\.250\.20) -j ACCEPT -m comment --comment "SSH Allowed IP"\n'
+        final_rules: "{{ boot_rules | regex_replace(old_ssh_rule, '') }}"
+      block:
+        - name: Require only the expected three port-22 rules to be removed
+          ansible.builtin.assert:
+            that:
+              - (boot_rules | regex_findall(old_ssh_rule) | length) == 3
+              - (final_rules.splitlines() | select('search', 'SSH Allowed IP') | list | length) == 3
+              - (final_rules.splitlines() | select('search', '--dport 8090.*SSH Allowed IP') | list | length) == 3
+
+        - name: Validate the final rules without loading them
+          ansible.builtin.command:
+            argv: [/usr/sbin/iptables-restore, --test]
+            stdin: "{{ final_rules }}"
+          changed_when: false
+
+        - name: Stage the validated firewall rules separately
+          ansible.builtin.copy:
+            content: "{{ final_rules }}"
+            dest: /root/firewall-before-ansible.VqPFEa/candidate-8090-only.v4
+            owner: root
+            group: root
+            mode: '0600'
+
+    - name: Commit the Lab cutover with automatic rollback armed
+      become: true
+      when:
+        - lab_commit_8090 | default(false) | bool
+        - not ansible_check_mode
+      block:
+        - name: Install the Lab cutover helper
+          ansible.builtin.copy:
+            src: files/lab_ssh_cutover.sh
+            dest: /usr/local/sbin/nima-lab-ssh-cutover
+            owner: root
+            group: root
+            mode: '0700'
+
+        - name: Save the working boot rules and SSH socket configuration
+          ansible.builtin.command: /usr/local/sbin/nima-lab-ssh-cutover prepare
+          register: cutover_tx
+          changed_when: true
+
+        - name: Name this cutover and its rollback units
+          ansible.builtin.set_fact:
+            cutover_unit: "nima-ssh-{{ cutover_tx.stdout | basename | replace('.', '-') }}"
+
+        - name: Arm automatic rollback before changing SSH or firewall
+          ansible.builtin.command:
+            argv: [systemd-run, '--unit={{ cutover_unit }}-rollback', --on-active=180s, --timer-property=AccuracySec=1s, /usr/local/sbin/nima-lab-ssh-cutover, rollback, '{{ cutover_tx.stdout }}']
+          changed_when: true
+
+        - name: Require that the rollback timer is active
+          ansible.builtin.command:
+            argv: [systemctl, is-active, --quiet, '{{ cutover_unit }}-rollback.timer']
+          changed_when: false
+
+        - name: Schedule the cutover independently of this SSH session
+          ansible.builtin.command:
+            argv: [systemd-run, '--unit={{ cutover_unit }}-apply', --on-active=4s, --timer-property=AccuracySec=1s, --property=Type=oneshot, --property=TimeoutStartSec=45s, /usr/local/sbin/nima-lab-ssh-cutover, apply, '{{ cutover_tx.stdout }}']
+          changed_when: true
+
+        - name: Wait until the controller can no longer reach port 22
+          ansible.builtin.wait_for:
+            host: 192.168.250.51
+            port: 22
+            state: stopped
+            timeout: 55
+            connect_timeout: 2
+          delegate_to: localhost
+          become: false
+
+        - name: Require a working connection on 8090 after the cutover
+          ansible.builtin.wait_for_connection:
+            delay: 4
+            connect_timeout: 5
+            timeout: 30
+
+        - name: Check that the independent cutover worker finished
+          ansible.builtin.command:
+            argv: [test, -f, '{{ cutover_tx.stdout }}/applied']
+          changed_when: false
+
+        - name: Read the actual server port of a fresh SSH connection
+          ansible.builtin.command: printenv SSH_CONNECTION
+          become: false
+          register: final_ssh
+          changed_when: false
+
+        - name: Verify root access after closing port 22
+          ansible.builtin.command: id -u
+          register: final_uid
+          changed_when: false
+
+        - name: Check for any remaining port-22 listener
+          ansible.builtin.command:
+            argv: [ss, -H, -ltn, '( sport = :22 )']
+          register: final_listen22
+          changed_when: false
+
+        - name: Confirm that automation is now on 8090 only
+          ansible.builtin.assert:
+            that:
+              - (final_ssh.stdout.split() | last) == '8090'
+              - final_uid.stdout == '0'
+              - final_listen22.stdout == ''
+
+        - name: Require rollback timer to still be pending before confirming
+          ansible.builtin.command:
+            argv: [systemctl, is-active, --quiet, '{{ cutover_unit }}-rollback.timer']
+          changed_when: false
+
+        - name: Cancel rollback after all checks pass
+          ansible.builtin.command:
+            argv: [systemctl, stop, '{{ cutover_unit }}-rollback.timer']
+          changed_when: true
+
+        - name: Continue the play on port 8090
+          ansible.builtin.ping:

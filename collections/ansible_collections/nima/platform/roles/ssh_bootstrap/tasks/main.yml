@@ -1,9 +1,17 @@
 ---
+- name: Switch SSH safely on the opted-in lab VM
+  ansible.builtin.include_tasks:
+    file: safe_cutover.yml
+    apply:
+      tags: [ssh_bootstrap, ssh, ssh_bootstrap-config]
+  when: ssh_bootstrap_safe_cutover | default(false) | bool
+  tags: [ssh_bootstrap, ssh, ssh_bootstrap-config]
+
 - name: Configure resolver
   ansible.builtin.import_tasks: resolvedconf.yml
   tags: [ssh_bootstrap, dns]
 
-- name: Configure resolver
+- name: Configure SSH with the existing workflow for other hosts
   ansible.builtin.import_tasks: ssh.yml
+  when: not (ssh_bootstrap_safe_cutover | default(false) | bool)
   tags: [ssh_bootstrap, ssh]
-

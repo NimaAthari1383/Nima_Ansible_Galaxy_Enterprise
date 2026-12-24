@@ -1,0 +1,50 @@
+---
+- name: Inspect exact CA fingerprint in system and registry stores
+  become: true
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts.get('python', {}).get('executable', '/usr/bin/python3') }}"
+      - "-c"
+      - |
+        import hashlib
+        import json
+        from pathlib import Path
+        import ssl
+        import sys
+
+        def fingerprint(cert):
+            return hashlib.sha256(cert).hexdigest()
+
+        def file_state(path, expected):
+            try:
+                pem = Path(path).read_text(encoding="ascii")
+            except FileNotFoundError:
+                return "missing"
+            try:
+                der = ssl.PEM_cert_to_DER_cert(pem)
+            except ValueError:
+                return "different"
+            return "matching" if fingerprint(der) == expected else "different"
+
+        expected = sys.argv[1].replace(":", "").lower()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        try:
+            ctx.load_verify_locations(cafile="/etc/ssl/certs/ca-certificates.crt")
+        except FileNotFoundError:
+            pass
+        trusted = any(fingerprint(cert) == expected for cert in ctx.get_ca_certs(binary_form=True))
+        print(json.dumps({
+            "system_trusted": trusted,
+            "system_file": file_state(sys.argv[2], expected),
+            "registry_file": file_state(sys.argv[3], expected),
+        }))
+      - "{{ nima_local_ca_expected_fingerprint }}"
+      - "{{ nima_local_ca_path }}"
+      - "{{ nima_local_ca_registry_ca_dest }}"
+  register: nima_local_ca_probe
+  check_mode: false
+  changed_when: false
+
+- name: Record installed CA state
+  ansible.builtin.set_fact:
+    nima_local_ca_state: "{{ nima_local_ca_probe.stdout | from_json }}"

@@ -7,7 +7,7 @@ linux_baseline_mirror_domain_name: repo.nima.local
 
 # Debian Apt Proxy Set
 linux_baseline_manage_apt_proxy: true
-linux_baseline_apt_proxy_address: main.nima.local
+linux_baseline_apt_proxy_address: open.nima.local
 apt_proxy_port1: 10808
 apt_proxy_port2: 12334
 linux_baseline_apt_proxy_port: "{{ apt_proxy_port2 }}"
@@ -44,5 +44,3 @@ linux_baseline_auditd_space_left: 75
 linux_baseline_auditd_space_left_action: email
 linux_baseline_grub_audit_backlog_cmdline: audit_backlog_limit=8192
 linux_baseline_grub_audit_cmdline: audit=1
-
-

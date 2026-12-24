@@ -14,8 +14,8 @@
     state: present
     value: "{{ item.value }}"
     sysctl_file: /etc/sysctl.d/MeCan.conf
-    reload: yes
-    ignoreerrors: yes
+    reload: true
+    ignoreerrors: true
   with_dict: '{{ linux_baseline_sysctl }}'
   tags:
     - tuning

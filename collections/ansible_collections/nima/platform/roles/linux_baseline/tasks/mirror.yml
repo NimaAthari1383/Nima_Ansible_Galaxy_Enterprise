@@ -55,16 +55,16 @@
   ansible.builtin.hostname:
     name: '{{ inventory_hostname }}'
   tags:
-  - hardening
-  - hostname-config
+    - hardening
+    - hostname-config
 
 - name: Fix `/etc/hosts`
   ansible.builtin.template:
     src: "hosts.j2"
     dest: "/etc/hosts"
   tags:
-  - hardening
-  - hosts_file-config
+    - hardening
+    - hosts_file-config
 
 - name: Remove insecure APT mirror policy when disabled
   ansible.builtin.file:

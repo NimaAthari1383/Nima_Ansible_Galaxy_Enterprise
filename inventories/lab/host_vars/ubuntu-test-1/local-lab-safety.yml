@@ -1,0 +1,9 @@
+---
+linux_baseline_keep_ufw: true
+linux_baseline_keep_chrony: true
+ansible_port: 8090
+linux_baseline_ssh_firewall_ports: [8090]
+linux_baseline_ssh_firewall_trusted_ips:
+  - '192.168.252.20'
+  - '192.168.252.35'
+  - '192.168.250.20'

@@ -11,6 +11,14 @@
     zsh_setup_home: "{{ ansible_facts.getent_passwd[zsh_target_user][4] }}"
     zsh_setup_group: "{{ ansible_facts.getent_passwd[zsh_target_user][2] }}"
 
+- name: Ensure target user's home directory is writable
+  ansible.builtin.file:
+    path: "{{ zsh_setup_home }}"
+    state: directory
+    owner: "{{ zsh_setup_user }}"
+    group: "{{ zsh_setup_group }}"
+    mode: '0750'
+
 - name: Install Oh My Zsh
   ansible.builtin.git:
     repo: "{{ zsh_setup_oh_my_zsh_repo }}"

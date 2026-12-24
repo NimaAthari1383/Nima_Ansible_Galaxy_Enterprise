@@ -6,7 +6,15 @@ The reusable content is a normal collection rooted at:
 collections/ansible_collections/nima/platform/
 ```
 
-Build it:
+Install pinned third-party runtime dependencies:
+
+```bash
+make deps
+```
+
+The dependency manifest is `collections/requirements.yml` and currently contains `community.general` and `ansible.posix`.
+
+Build the maintained collection:
 
 ```bash
 make build-collection
@@ -14,14 +22,4 @@ make build-collection
 
 The artifact is created under `artifacts/collections/`.
 
-Before publishing a release, update the semantic version in `galaxy.yml`, run validation, build the artifact, and publish it to Ansible Galaxy or an internal Galaxy/Automation Hub-compatible service.
-
-After the collection is moved to an independent repository, the control repository can replace the embedded source with a dependency such as:
-
-```yaml
-collections:
-  - name: nima.platform
-    version: "==1.2.0"
-```
-
-No playbook role names change because all calls already use `nima.platform.<role>`.
+Before publishing a release, update the semantic version in `galaxy.yml`, run validation, build the artifact, and publish it to Ansible Galaxy or an internal Galaxy-compatible service. Publishing is a separate, explicitly approved operation.

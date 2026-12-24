@@ -1,4 +1,7 @@
 # Managed by Ansible
-{% for entry in linux_baseline_hosts_allow_entries %}
+{% for entry in linux_baseline_hosts_allow_entries + (linux_baseline_hosts_allow_extra_entries | default([])) %}
 {{ entry.service | default('sshd') }}: {{ entry.source }}
+{% endfor %}
+{% for ip in linux_baseline_ssh_firewall_trusted_ips | default([]) | unique %}
+sshd, sshd-session: {{ ip }}
 {% endfor %}

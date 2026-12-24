@@ -3,17 +3,17 @@
 - name: Gather Service Facts
   ansible.builtin.service_facts:
   tags:
-  - hardening
-  - ufw-config
+    - hardening
+    - ufw-config
 
 - name: Stop And Disable `ufw` Service
   ansible.builtin.service:
     name: ufw
     state: stopped
-    enabled: no
+    enabled: false
   tags:
-  - hardening
-  - ufw-config
+    - hardening
+    - ufw-config
   when:
     - "'ufw.service' in ansible_facts.services"
     - "ansible_facts.services['ufw.service'].status != 'not-found'"
@@ -27,8 +27,8 @@
     - "'postfix.service' in ansible_facts.services"
     - ansible_facts.services['postfix.service'].status | default('not-found') != 'not-found'
   tags:
-  - hardening
-  - postfix-config
+    - hardening
+    - postfix-config
 
 - name: Make Timout Configuration File
   ansible.builtin.template:
@@ -38,16 +38,16 @@
     group: root
     mode: '0644'
   tags:
-  - hardening
-  - timeout-config
+    - hardening
+    - timeout-config
 
 - name: Set Platform Timezone
   community.general.timezone:
     name: "{{ linux_baseline_timezone }}"
 
   tags:
-  - hardening
-  - time-config
+    - hardening
+    - time-config
 
 - name: Make `iptables` Configuration File
   ansible.builtin.template:
@@ -57,9 +57,11 @@
     group: root
     mode: '0600'
   tags:
-  - hardening
-  - iptables-config
-  when: linux_baseline_manage_iptables | bool
+    - hardening
+    - iptables-config
+  when:
+    - linux_baseline_manage_iptables | bool
+    - not ((ssh_bootstrap_safe_cutover | default(false) | bool) and ssh_bootstrap_initial_port is defined)
 
 - name: Restore `iptables` state from a file
   community.general.iptables_state:
@@ -69,9 +71,12 @@
     wait: 10    # wait for lock
   become: true
   tags:
-  - hardening
-  - iptables-config
-  when: linux_baseline_manage_iptables | bool
+    - hardening
+    - iptables-config
+  when:
+    - linux_baseline_manage_iptables | bool
+    - not ansible_check_mode
+    - not ((ssh_bootstrap_safe_cutover | default(false) | bool) and ssh_bootstrap_initial_port is defined)
 
 - name: Make `fail2ban` Configuration File
   ansible.builtin.template:
@@ -82,7 +87,7 @@
     mode: '0644'
   notify: Restart fail2ban
   tags:
-  - hardening
-  - fail2ban-config
+    - hardening
+    - fail2ban-config
 
 ...

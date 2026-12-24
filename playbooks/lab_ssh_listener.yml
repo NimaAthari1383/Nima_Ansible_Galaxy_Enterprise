@@ -1,0 +1,28 @@
+---
+- name: Manage the dual-port SSH listener on the lab VM
+  hosts: ubuntu-test-1
+  gather_facts: true
+  become: true
+  vars:
+    lab_ssh_listen_address: '192.168.250.51'
+  tasks:
+    - name: Require the expected Lab VM address and ports
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+          - lab_ssh_listen_address in ansible_facts['all_ipv4_addresses']
+          - (linux_baseline_ssh_firewall_ports | map('int') | sort) in [[8090], [22, 8090]]
+
+    - name: Manage the verified dual-port SSH socket override
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ssh.socket.d/zz-nima-lab-dual-port.conf
+        owner: root
+        group: root
+        mode: '0644'
+        backup: true
+        content: |
+          [Socket]
+          ListenStream=
+          {% for port in linux_baseline_ssh_firewall_ports %}
+          ListenStream={{ lab_ssh_listen_address }}:{{ port }}
+          {% endfor %}

@@ -1,0 +1,3 @@
+---
+# Optional static host mappings rendered into /etc/hosts.
+linux_baseline_hosts_entries: []

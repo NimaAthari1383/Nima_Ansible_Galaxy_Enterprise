@@ -113,9 +113,16 @@
 
 - name: Install needed tools
   ansible.builtin.apt:
-    name: "{{ linux_baseline_packages }}"
+    name: "{{ linux_baseline_packages | reject('in', excluded_packages) | list }}"
     state: present
     force_apt_get: true
+    fail_on_autoremove: "{{ keep_ufw or keep_chrony }}"
+  vars:
+    keep_ufw: "{{ linux_baseline_keep_ufw | default(false) | bool }}"
+    keep_chrony: "{{ linux_baseline_keep_chrony | default(false) | bool }}"
+    excluded_packages: >-
+      {{ (['iptables-persistent', 'netfilter-persistent'] if keep_ufw else [])
+         + (['ntpsec'] if keep_chrony else []) }}
     update_cache: true
   tags:
     - apt_packages-install

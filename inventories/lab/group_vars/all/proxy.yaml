@@ -4,7 +4,10 @@ proxy_env:
 
 # Debian Apt Proxy Set
 linux_baseline_manage_apt_proxy: true
-linux_baseline_apt_proxy_address: main.nima.local
+linux_baseline_apt_proxy_address: open.nima.local
 apt_proxy_port1: 10808
 apt_proxy_port2: 12334
 linux_baseline_apt_proxy_port: "{{ apt_proxy_port2 }}"
+
+# Apt proxy varible for enabling `apt_proxy`
+apt_proxy: false

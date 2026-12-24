@@ -1,34 +1,43 @@
+# Ansible and Python runtime
 *.retry
-*.tar.gz
 .ansible/
 .venv/
-.env
-.vault-password
-artifacts/
-context/
+.agents/
+.codex/
+venv/
 __pycache__/
+*.py[cod]
 
-# Secret DATA must never be committed. Do not ignore files merely because
-# their *name* contains "secret"; task files, credential schemas and safe
-# variable mappings legitimately use that word.
+# Local runtime state and private files
+.vagrant/
+.local-secrets/
+.local-archive/
+.env
+.env.*
+!.env.example
+.vault-password
+
+# Ansible Vault / local secret inputs
 **/vault.yml
 **/vault.yaml
+inventories/**/group_vars/**/secret.yml
+inventories/**/group_vars/**/secret.yaml
+inventories/**/group_vars/**/secrets.yml
+inventories/**/group_vars/**/secrets.yaml
 **/*.secrets.local.yml
 **/*.secrets.local.yaml
 **/*.secret.local.yml
 **/*.secret.local.yaml
 
-# Local AWX bootstrap secret inputs. The example/schema files remain tracked.
-awx/bootstrap-secrets.yml
+# Generated artifacts
+artifacts/
+context/
 
-# Third-party Galaxy content is installed for local/controller tooling or
-# baked into the Execution Environment, not committed to Git.
+# Project-adjacent Galaxy dependencies: only the maintained local collection is source.
 collections/ansible_collections/*
 !collections/ansible_collections/nima/
 collections/ansible_collections/nima/*
 !collections/ansible_collections/nima/platform/
 !collections/ansible_collections/nima/platform/**
 
-# Vendored EE collection artifacts are fetched/built locally or restored from
-# an internal artifact store before the EE build. Keep the directory/docs only.
-collections/vendor/*.tar.gz
+# Old locally archived files

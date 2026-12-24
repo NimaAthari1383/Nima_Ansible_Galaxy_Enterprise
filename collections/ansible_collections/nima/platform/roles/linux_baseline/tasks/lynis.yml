@@ -1,6 +1,15 @@
 ---
 
 
+- name: Lynis | Read exact tag of the existing checkout
+  ansible.builtin.command:
+    argv: [git, -C, /opt/lynis, describe, --tags, --exact-match, HEAD]
+  register: lynis_current_tag
+  changed_when: false
+  failed_when: lynis_current_tag.rc not in [0, 128]
+  check_mode: false
+  tags: lynis-config
+
 - name: Lynis | Clone `Lynis` from GitHub
   ansible.builtin.git:
     repo: https://github.com/CISOfy/lynis.git
@@ -9,6 +18,7 @@
     depth: 1
     force: true
     update: true
+  when: (lynis_current_tag.stdout | trim) != (linux_baseline_lynis_git_version | string)
   tags: lynis-config
 
 - name: Lynis | Set base ownership

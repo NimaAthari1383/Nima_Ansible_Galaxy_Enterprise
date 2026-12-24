@@ -1,6 +1,6 @@
 ---
 docker_engine_user: "{{ ansible_user }}"
-docker_engine_http_proxy: http://main.nima.local:10808
+docker_engine_http_proxy: http://open.nima.local:10808
 docker_engine_https_proxy: "{{ docker_engine_http_proxy }}"
 docker_engine_no_proxy: localhost,127.0.0.1,repo.nima.local
 

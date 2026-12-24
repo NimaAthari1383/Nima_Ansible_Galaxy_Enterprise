@@ -6,7 +6,7 @@
     state: restarted
 
 # auditd can refuse a direct systemd restart on some distributions; use the service helper.
-- name: Restart auditd
+- name: Restart auditd  # noqa: command-instead-of-module
   become: true
   ansible.builtin.command:
     cmd: service auditd restart
