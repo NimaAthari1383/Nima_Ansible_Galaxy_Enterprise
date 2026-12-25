@@ -3,12 +3,15 @@ proxy_env:
   http_proxy: "{{ platform_http_proxy | default('') }}"
   https_proxy: "{{ platform_https_proxy | default(platform_http_proxy | default('')) }}"
 
+zsh_setup_proxy_enabled: true
+zsh_setup_proxy_url: "{{ platform_http_proxy }}"
+zsh_setup_proxy_no_proxy: "localhost,127.0.0.1,::1,.local,repo.our-world.ir,.our-world.ir"
+
 # Debian Apt Proxy Set
 linux_baseline_manage_apt_proxy: true
 linux_baseline_apt_proxy_address: open.our-world.ir
-apt_proxy_port1: 10808
-apt_proxy_port2: 12334
-linux_baseline_apt_proxy_port: "{{ apt_proxy_port2 }}"
+production_http_proxy_port: 3128
+linux_baseline_apt_proxy_port: "{{ production_http_proxy_port }}"
 
 # Apt proxy varible for enabling `apt_proxy`
-apt_proxy: false
+apt_proxy: true

@@ -1,0 +1,6 @@
+---
+# Shared paths for all production monitoring servers.
+# Override these per host only when a future node uses different paths.
+monitoring_stack_dir: /opt/services/prometheus-stack-work
+loki_stack_dir: /opt/services/loki-stack
+

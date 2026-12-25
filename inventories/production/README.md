@@ -26,11 +26,12 @@ Counts are direct host declarations, not unique or recursively inherited host to
 
 | Group | Direct hosts | Child groups | Group variable names |
 | --- | --- | --- | --- |
-| `all` | 0 | managed_linux, tools_servers, docker_servers, observability_clients | ansible_port, ansible_user |
+| `all` | 0 | managed_linux, tools_servers, docker_servers, observability_clients, monitoring_servers | ansible_port, ansible_user |
 | `managed_linux` | 1 | — | — |
 | `tools_servers` | 1 | — | — |
 | `docker_servers` | 1 | — | — |
 | `observability_clients` | 0 | promtail_clients, elastic_clients | — |
+| `monitoring_servers` | 1 | — | monitoring_stack_dir, loki_stack_dir |
 | `promtail_clients` | 1 | — | — |
 | `elastic_clients` | 0 | — | — |
 
@@ -62,11 +63,12 @@ ansible-inventory -i inventories/production/hosts.yml --graph
 
 | گروه | میزبان مستقیم | زیرگروه‌ها | نام متغیرهای گروه |
 | --- | --- | --- | --- |
-| `all` | 0 | managed_linux, tools_servers, docker_servers, observability_clients | ansible_port, ansible_user |
+| `all` | 0 | managed_linux, tools_servers, docker_servers, observability_clients, monitoring_servers | ansible_port, ansible_user |
 | `managed_linux` | 1 | — | — |
 | `tools_servers` | 1 | — | — |
 | `docker_servers` | 1 | — | — |
 | `observability_clients` | 0 | promtail_clients, elastic_clients | — |
+| `monitoring_servers` | 1 | — | monitoring_stack_dir, loki_stack_dir |
 | `promtail_clients` | 1 | — | — |
 | `elastic_clients` | 0 | — | — |
 

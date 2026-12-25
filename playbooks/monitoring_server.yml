@@ -1,0 +1,99 @@
+---
+- name: Reconcile production monitoring stacks
+  hosts: monitoring_servers
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Require monitoring compose files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ monitoring_stack_dir }}/compose.yml"
+        - "{{ monitoring_stack_dir }}/.env"
+        - "{{ loki_stack_dir }}/compose.yml"
+      register: monitoring_required_files
+
+    - name: Fail when a managed stack is missing
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "Required monitoring file is missing: {{ item.item }}"
+      loop: "{{ monitoring_required_files.results }}"
+
+    - name: Make Prometheus configuration directories traversable
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ monitoring_stack_dir }}/prometheus"
+        - "{{ monitoring_stack_dir }}/prometheus/alerts"
+        - "{{ monitoring_stack_dir }}/prometheus/file_sd"
+        - "{{ monitoring_stack_dir }}/prometheus/snippets"
+        - "{{ monitoring_stack_dir }}/alertmanager"
+        - "{{ monitoring_stack_dir }}/alertmanager/templates"
+        - "{{ monitoring_stack_dir }}/blackbox"
+        - "{{ monitoring_stack_dir }}/blackbox/snippets"
+        - "{{ monitoring_stack_dir }}/grafana"
+        - "{{ monitoring_stack_dir }}/grafana/provisioning"
+        - "{{ monitoring_stack_dir }}/grafana/provisioning/datasources"
+        - "{{ monitoring_stack_dir }}/grafana/provisioning/dashboards"
+        - "{{ monitoring_stack_dir }}/grafana/dashboards-generated"
+
+    - name: Make mounted monitoring configuration readable by containers
+      ansible.builtin.shell: >-
+        find {{ monitoring_stack_dir }}/prometheus
+        {{ monitoring_stack_dir }}/alertmanager
+        {{ monitoring_stack_dir }}/blackbox
+        {{ monitoring_stack_dir }}/grafana/provisioning
+        {{ monitoring_stack_dir }}/grafana/dashboards-generated
+        -type f -exec chmod 0644 {} +
+      changed_when: false
+
+    - name: Remove undefined Traefik middleware labels
+      ansible.builtin.replace:
+        path: "{{ monitoring_stack_dir }}/compose.yml"
+        regexp: '^\s*- traefik\.http\.routers\.(prometheus|alertmanager)\.middlewares=.*\n'
+        replace: ''
+
+    - name: Validate Prometheus stack compose
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env config --quiet
+        chdir: "{{ monitoring_stack_dir }}"
+      changed_when: false
+
+    - name: Reconcile Prometheus stack and remove stale services
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d --remove-orphans
+        chdir: "{{ monitoring_stack_dir }}"
+      register: monitoring_compose_up
+      changed_when: >-
+        'Started' in monitoring_compose_up.stdout or
+        'Recreated' in monitoring_compose_up.stdout or
+        'Created' in monitoring_compose_up.stdout
+
+    - name: Reconcile Loki stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans
+        chdir: "{{ loki_stack_dir }}"
+      register: loki_compose_up
+      changed_when: >-
+        'Started' in loki_compose_up.stdout or
+        'Recreated' in loki_compose_up.stdout or
+        'Created' in loki_compose_up.stdout
+
+    - name: Read monitoring compose status
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env ps --format json
+        chdir: "{{ monitoring_stack_dir }}"
+      register: monitoring_ps
+      changed_when: false
+
+    - name: Assert core monitoring containers are running
+      ansible.builtin.assert:
+        that:
+          - "'prometheus' in monitoring_ps.stdout"
+          - "'grafana' in monitoring_ps.stdout"
+          - "'alertmanager' in monitoring_ps.stdout"
+        fail_msg: "One or more core monitoring containers are not running."

@@ -1,8 +1,8 @@
 ---
 docker_engine_user: "{{ ansible_user }}"
-docker_engine_http_proxy: http://open.our-world.ir:10808
+docker_engine_http_proxy: "{{ platform_http_proxy }}"
 docker_engine_https_proxy: "{{ docker_engine_http_proxy }}"
-docker_engine_no_proxy: localhost,127.0.0.1,repo.our-world.ir
+docker_engine_no_proxy: localhost,127.0.0.1,repo.our-world.ir,.our-world.ir
 
 docker_engine_log_max_file: "5"
 docker_engine_log_max_size: "100m"

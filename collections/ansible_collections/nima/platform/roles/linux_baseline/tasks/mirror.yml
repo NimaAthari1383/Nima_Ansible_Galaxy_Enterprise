@@ -7,13 +7,6 @@
   tags:
     - mirror_sources-config
 
-- name: Delete Directory `sources.list.d`
-  ansible.builtin.file:
-    state: absent
-    path: /etc/apt/sources.list.d
-  tags:
-    - mirror_sources-config
-
 - name: Create Directory `sources.list.d`
   ansible.builtin.file:
     path: /etc/apt/sources.list.d

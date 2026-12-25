@@ -17,12 +17,17 @@ Local operator / future interactive runner
                  +--> roles/docker_engine
                  +--> roles/nginx_setup
                  +--> roles/observability_agent
+                 +--> playbooks/monitoring_server.yml
                  +--> roles/ssh_bootstrap
                  +--> roles/privileged_access
                  +--> roles/linux_network
 ```
 
 The playbooks define targeting, rollout and role composition. Roles contain reusable implementation. Inventory owns host/group membership and environment policy. Secrets are supplied at runtime through Ansible Vault or an approved secret manager.
+
+## Monitoring servers
+
+Production monitoring nodes belong to the `monitoring_servers` inventory group and are reconciled with `playbooks/monitoring_server.yml`. The playbook validates the Prometheus and Loki Compose projects, normalizes mounted configuration permissions, removes stale Compose orphans, and starts the declared stacks. Stack locations are shared through `inventories/production/group_vars/monitoring_servers/main.yml` and can be overridden per future host.
 
 ## Boundaries
 

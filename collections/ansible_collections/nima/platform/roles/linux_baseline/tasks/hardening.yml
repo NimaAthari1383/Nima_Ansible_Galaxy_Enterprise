@@ -62,6 +62,7 @@
   when:
     - linux_baseline_manage_iptables | bool
     - not ((ssh_bootstrap_safe_cutover | default(false) | bool) and ssh_bootstrap_initial_port is defined)
+  register: linux_baseline_iptables_config
 
 - name: Restore `iptables` state from a file
   community.general.iptables_state:
@@ -77,6 +78,7 @@
     - linux_baseline_manage_iptables | bool
     - not ansible_check_mode
     - not ((ssh_bootstrap_safe_cutover | default(false) | bool) and ssh_bootstrap_initial_port is defined)
+    - linux_baseline_iptables_config is changed
 
 - name: Make `fail2ban` Configuration File
   ansible.builtin.template:

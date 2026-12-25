@@ -33,23 +33,36 @@
   ansible.builtin.file:
     path: /opt/lynis
     mode: '0755'
-    recurse: true
   tags: lynis-config
 
 - name: Lynis | Fix strict permissions for `include/` directory (critical)
   ansible.builtin.shell: |
-    find /opt/lynis/include -type d -exec chmod 755 {} \;
-    find /opt/lynis/include -type f -exec chmod 640 {} \;
+    changed=0
+    while IFS= read -r -d '' item; do
+      mode=$(stat -c '%a' "$item")
+      if [ -d "$item" ] && [ "$mode" != "755" ]; then chmod 755 "$item"; changed=1; fi
+      if [ -f "$item" ] && [ "$mode" != "640" ]; then chmod 640 "$item"; changed=1; fi
+    done < <(find -P /opt/lynis/include -mindepth 1 \( -type d -o -type f \) -print0)
+    echo "changed=$changed"
   args:
     executable: /bin/bash
+  register: lynis_include_permissions
+  changed_when: "'changed=1' in lynis_include_permissions.stdout"
   tags: lynis-config
 
 - name: Lynis | Fix strict permissions for `db/` directory
   ansible.builtin.shell: |
-    find /opt/lynis/db -type d -exec chmod 755 {} \;
-    find /opt/lynis/db -type f -exec chmod 644 {} \;
+    changed=0
+    while IFS= read -r -d '' item; do
+      mode=$(stat -c '%a' "$item")
+      if [ -d "$item" ] && [ "$mode" != "755" ]; then chmod 755 "$item"; changed=1; fi
+      if [ -f "$item" ] && [ "$mode" != "644" ]; then chmod 644 "$item"; changed=1; fi
+    done < <(find -P /opt/lynis/db -mindepth 1 \( -type d -o -type f \) -print0)
+    echo "changed=$changed"
   args:
     executable: /bin/bash
+  register: lynis_db_permissions
+  changed_when: "'changed=1' in lynis_db_permissions.stdout"
   tags: lynis-config
 
 - name: Lynis | Make main lynis script executable

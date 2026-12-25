@@ -1,5 +1,8 @@
 ---
 zsh_setup_enabled: true
+zsh_setup_proxy_enabled: false
+zsh_setup_proxy_url: ""
+zsh_setup_proxy_no_proxy: "localhost,127.0.0.1,::1,.local,repo.our-world.ir"
 zsh_setup_users:
   - root
   - nima
