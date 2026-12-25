@@ -57,6 +57,33 @@
         regexp: '^\s*- traefik\.http\.routers\.(prometheus|alertmanager)\.middlewares=.*\n'
         replace: ''
 
+    - name: Ensure monitoring routers use the Let’s Encrypt resolver
+      ansible.builtin.lineinfile:
+        path: "{{ monitoring_stack_dir }}/compose.yml"
+        insertafter: "^\\s*- traefik\\.http\\.routers\\.{{ item }}\\.tls=true$"
+        line: "    - traefik.http.routers.{{ item }}.tls.certresolver=letsencrypt"
+        regexp: "^\\s*- traefik\\.http\\.routers\\.{{ item }}\\.tls\\.certresolver=letsencrypt$"
+      loop:
+        - prometheus
+        - grafana
+        - alertmanager
+        - pushgateway
+
+    - name: Set the managed Loki public hostname
+      ansible.builtin.lineinfile:
+        path: "{{ loki_stack_dir }}/.env"
+        regexp: '^LOKI_SUBDOMAIN='
+        line: 'LOKI_SUBDOMAIN=logs-observability'
+
+    - name: Remove undefined Loki and Pushgateway middleware labels
+      ansible.builtin.replace:
+        path: "{{ item }}"
+        regexp: '^\s*- traefik\.http\.routers\.(loki|pushgateway)\.middlewares=.*\n'
+        replace: ''
+      loop:
+        - "{{ monitoring_stack_dir }}/compose.yml"
+        - "{{ loki_stack_dir }}/compose.yml"
+
     - name: Validate Prometheus stack compose
       ansible.builtin.command:
         cmd: docker compose --env-file .env config --quiet

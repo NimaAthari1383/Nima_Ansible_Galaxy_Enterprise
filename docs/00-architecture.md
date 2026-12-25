@@ -29,6 +29,8 @@ The playbooks define targeting, rollout and role composition. Roles contain reus
 
 Production monitoring nodes belong to the `monitoring_servers` inventory group and are reconciled with `playbooks/monitoring_server.yml`. The playbook validates the Prometheus and Loki Compose projects, normalizes mounted configuration permissions, removes stale Compose orphans, and starts the declared stacks. Stack locations are shared through `inventories/production/group_vars/monitoring_servers/main.yml` and can be overridden per future host.
 
+The monitoring routers use the `letsencrypt` Traefik certificate resolver. Loki is published as `logs-observability.our-world.ir`; its DNS record must point to the Traefik host before ACME issuance can succeed.
+
 ## Boundaries
 
 - **Collection:** reusable logic, namespaced role variables, safe defaults.
