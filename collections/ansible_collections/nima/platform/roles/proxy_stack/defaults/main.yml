@@ -1,0 +1,8 @@
+---
+proxy_stack_manage_firewall: true
+proxy_stack_verify_services: true
+proxy_stack_required_services: []
+proxy_stack_ports: []
+proxy_stack_admin_cidrs: []
+proxy_stack_http_proxy_client_cidrs: []
+proxy_stack_socks_client_cidrs: []

@@ -1,0 +1,14 @@
+---
+observability_agent_method: metrics
+observability_agent_metrics_bind_address: "{{ ansible_facts.default_ipv4.address }}"
+observability_agent_hub_registry: hub.our-world.ir
+observability_agent_node_exporter_version: v1.13.1
+observability_agent_cadvisor_image: ghcr.io/google/cadvisor
+observability_agent_cadvisor_version: "0.55.1"
+
+gitlab_metrics_scraper_ip: 185.18.214.104
+gitlab_metrics_node_port: 9100
+gitlab_metrics_cadvisor_port: 8080
+gitlab_metrics_web_url: https://git.our-world.ir/users/sign_in
+gitlab_metrics_registry_url: https://git.our-world.ir:5050/v2/
+gitlab_metrics_ssh_target: git.our-world.ir:2222

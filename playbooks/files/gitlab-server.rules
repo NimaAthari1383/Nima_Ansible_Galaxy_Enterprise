@@ -1,0 +1,79 @@
+groups:
+  - name: gitlab-server-health
+    rules:
+      - alert: GitLabHostMetricsDown
+        expr: up{job="gitlab-node"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          server: git-srv-1
+          service: host
+        annotations:
+          summary: "GitLab host metrics are unavailable"
+          description: "Prometheus cannot scrape node-exporter on git-srv-1. Check host reachability and the source-restricted firewall rule."
+
+      - alert: GitLabContainerMetricsDown
+        expr: up{job="gitlab-cadvisor"} == 0
+        for: 3m
+        labels:
+          severity: warning
+          server: git-srv-1
+          service: containers
+        annotations:
+          summary: "GitLab container metrics are unavailable"
+          description: "Prometheus cannot scrape cAdvisor on git-srv-1."
+
+      - alert: GitLabWebUnavailable
+        expr: probe_success{job="gitlab-http",endpoint="web-login"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          server: git-srv-1
+          service: gitlab-web
+        annotations:
+          summary: "GitLab web endpoint is unavailable"
+          description: "The public GitLab sign-in endpoint has failed its HTTP/TLS probe for 3 minutes."
+
+      - alert: GitLabRegistryUnavailable
+        expr: probe_success{job="gitlab-http",endpoint="container-registry"} == 0
+        for: 5m
+        labels:
+          severity: warning
+          server: git-srv-1
+          service: gitlab-registry
+        annotations:
+          summary: "GitLab container registry endpoint is unavailable"
+          description: "The registry V2 endpoint did not return its expected authentication challenge."
+
+      - alert: GitLabSshUnavailable
+        expr: probe_success{job="gitlab-tcp",endpoint="ssh"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          server: git-srv-1
+          service: git-ssh
+        annotations:
+          summary: "GitLab SSH endpoint is unavailable"
+          description: "The public GitLab SSH port 2222 failed its TCP connectivity probe."
+
+      - alert: GitLabRootFilesystemLow
+        expr: (node_filesystem_avail_bytes{job="gitlab-node",mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{job="gitlab-node",mountpoint="/",fstype!~"tmpfs|overlay"}) < 0.10
+        for: 10m
+        labels:
+          severity: warning
+          server: git-srv-1
+          service: host
+        annotations:
+          summary: "GitLab host root filesystem is below 10% free"
+          description: "GitLab data, logs and container storage may run out of space. Check the host filesystem and GitLab backups."
+
+      - alert: GitLabContainerRestarting
+        expr: changes(container_start_time_seconds{job="gitlab-cadvisor",name="gitlab"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          server: git-srv-1
+          service: gitlab
+        annotations:
+          summary: "GitLab container restarted recently"
+          description: "The GitLab Omnibus container start time changed in the last 15 minutes. Check container and application logs."

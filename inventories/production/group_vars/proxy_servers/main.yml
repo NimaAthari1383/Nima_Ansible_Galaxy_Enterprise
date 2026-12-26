@@ -1,0 +1,39 @@
+---
+# Safe defaults. Put actual values in an ignored/Vault file.
+proxy_stack_manage_firewall: false
+proxy_stack_verify_services: true
+proxy_stack_required_services:
+  - xray.service
+  - mtproxy.service
+  - openvpn-server@parspack.service
+  - docker.service
+proxy_stack_ports:
+  - { proto: tcp, port: 8090, name: ssh }
+  - { proto: tcp, port: 1194, name: openvpn }
+  - { proto: tcp, port: 8443, name: xray_reality }
+  - { proto: tcp, port: 3128, name: http_proxy }
+  - { proto: tcp, port: 1080, name: socks5 }
+  - { proto: tcp, port: 2398, name: mtproto }
+  - { proto: tcp, port: 443, name: whatsapp_proxy }
+
+# Add management and approved proxy-client CIDRs before enabling the firewall.
+proxy_stack_admin_cidrs: 
+  - 46.249.99.122/32
+  - 37.148.111.92/32
+  - 5.117.101.123/32
+  - 5.0.0.0/8
+proxy_stack_http_proxy_client_cidrs:
+  - 46.249.99.122/32
+  - 37.148.111.92/32
+  - 5.117.101.123/32
+  - 5.0.0.0/8
+proxy_stack_socks_client_cidrs:
+  - 46.249.99.122/32
+  - 37.148.111.92/32
+  - 5.117.101.123/32
+  - 5.0.0.0/8
+
+
+# Secrets are injected from Vault; never put real values in this file.
+proxy_stack_http_user: "{{ secret_proxy_user | default('') }}"
+proxy_stack_http_password: "{{ secret_proxy_password | default('') }}"

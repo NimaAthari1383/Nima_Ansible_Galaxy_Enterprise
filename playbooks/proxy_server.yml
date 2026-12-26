@@ -1,0 +1,11 @@
+---
+- name: Bootstrap the server baseline first
+  ansible.builtin.import_playbook: defaults.yml
+
+- name: Deploy and verify Nima proxy stack
+  hosts: proxy_servers
+  become: true
+  gather_facts: true
+  roles:
+    - role: nima.platform.proxy_stack
+      tags: [proxy_stack]

@@ -10,6 +10,9 @@ argument_specs:
         type: str
       docker_engine_repo_base_url:
         type: str
+      docker_engine_manage_repository:
+        type: bool
+        default: true
       docker_engine_repo_distribution:
         type: str
       docker_engine_repo_component:
@@ -41,3 +44,6 @@ argument_specs:
         type: str
       docker_engine_registry_mirror:
         type: str
+      docker_engine_insecure_registries:
+        type: list
+        elements: str

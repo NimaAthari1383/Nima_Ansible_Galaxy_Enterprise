@@ -12,11 +12,14 @@ Settings for members of group `gitlab_servers`. These files are not playbooks. R
 
 | File | Purpose or format |
 | --- | --- |
-| [preparing.yaml](preparing.yaml) | Overrides packages, mirrors, proxies, security and audit policy for gitlab_servers. This repository has no GitLab installation playbook. |
+| [main.yml](main.yml) | Non-secret GitLab domain, network, SSH and optional service settings. |
+| [preparing.yaml](preparing.yaml) | Overrides packages, mirrors, proxies, security and audit policy for gitlab_servers. Review these host changes before applying them. |
 
 ### [preparing.yaml](preparing.yaml)
 
-Overrides packages, mirrors, proxies, security and audit policy for gitlab_servers. This repository has no GitLab installation playbook.
+Overrides packages, mirrors, proxies, security and audit policy for gitlab_servers. Review these host changes before applying them.
+
+GitLab stack settings are defined in `main.yml`. The root password, SMTP password, and object-storage credentials belong in an encrypted Ansible Vault file and are supplied at playbook runtime. See [GitLab setup](../../../../docs/gitlab-setup-fa.md) for host membership, prerequisites, commands and backup guidance.
 
 | Variable | Type | Description | Source references |
 | --- | --- | --- | --- |
@@ -65,11 +68,14 @@ Overrides packages, mirrors, proxies, security and audit policy for gitlab_serve
 
 | فایل | کاربرد یا قالب |
 | --- | --- |
-| [preparing.yaml](preparing.yaml) | بازنویسی بسته‌ها، mirror، proxy و سیاست‌های امنیتی و audit برای اعضای gitlab_servers؛ playbook نصب GitLab در این مخزن وجود ندارد. |
+| [main.yml](main.yml) | دامنه، شبکه، SSH و گزینه‌های غیرمحرمانهٔ GitLab. |
+| [preparing.yaml](preparing.yaml) | بازنویسی بسته‌ها، mirror، proxy و سیاست‌های امنیتی و audit؛ پیش از اجرا تغییرات میزبان را بازبینی کنید. |
 
 ### [preparing.yaml](preparing.yaml)
 
-بازنویسی بسته‌ها، mirror، proxy و سیاست‌های امنیتی و audit برای اعضای gitlab_servers؛ playbook نصب GitLab در این مخزن وجود ندارد.
+بازنویسی بسته‌ها، mirror، proxy و سیاست‌های امنیتی و audit برای اعضای gitlab_servers؛ پیش از اجرا تغییرات میزبان را بازبینی کنید.
+
+تنظیمات stack در `main.yml` است. رمز root و credentialهای SMTP/Object Storage را در فایل رمزگذاری‌شدهٔ Ansible Vault نگه دارید و هنگام اجرای playbook ارائه کنید. راهنمای [راه‌اندازی GitLab](../../../../docs/gitlab-setup-fa.md) پیش‌نیازها و فرمان‌های کامل را توضیح می‌دهد.
 
 | متغیر | نوع | توضیح | محل مصرف در سورس |
 | --- | --- | --- | --- |

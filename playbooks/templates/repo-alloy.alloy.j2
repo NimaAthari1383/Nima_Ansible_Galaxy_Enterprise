@@ -1,0 +1,200 @@
+logging {
+  level  = "info"
+  format = "logfmt"
+}
+
+discovery.docker "repo" {
+  host               = "unix:///var/run/docker.sock"
+  refresh_interval   = "15s"
+  match_first_network = true
+}
+
+discovery.relabel "repo_docker" {
+  targets = discovery.docker.repo.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name", "__meta_docker_port_private"]
+    separator     = ";"
+    regex         = "/(nexus-repo-srv-1;8081|minio-repo-srv-1;9000|traefik-repo-srv-1;80)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_id"]
+    target_label  = "__path__"
+    replacement   = "/var/lib/docker/containers/$1/$1-json.log"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    target_label  = "container"
+    regex         = "/(.*)"
+    replacement   = "$1"
+  }
+
+  rule {
+    source_labels = ["container"]
+    target_label  = "service_name"
+    regex         = "nexus-.*"
+    replacement   = "nexus"
+  }
+
+  rule {
+    source_labels = ["container"]
+    target_label  = "service_name"
+    regex         = "minio-.*"
+    replacement   = "minio"
+  }
+
+  rule {
+    source_labels = ["container"]
+    target_label  = "service_name"
+    regex         = "traefik-.*"
+    replacement   = "traefik"
+  }
+
+  rule {
+    target_label = "job"
+    replacement  = "repo_docker"
+  }
+
+  rule {
+    target_label = "host"
+    replacement  = "repo-srv-1"
+  }
+}
+
+loki.process "docker" {
+  stage.docker {}
+
+  stage.replace {
+    expression = "(?i)(password|passwd|token|secret|authorization|access[_-]?key)([=: ]+)[^ ,;]+"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  forward_to = [loki.write.repo.receiver]
+}
+
+loki.source.file "docker" {
+  targets       = discovery.relabel.repo_docker.output
+  tail_from_end = true
+  forward_to    = [loki.process.docker.receiver]
+}
+
+loki.source.file "traefik_access" {
+  targets = [{
+    __path__     = "/var/lib/traefik-logs/access.log",
+    job          = "repo_traefik_access",
+    service_name = "traefik",
+    host         = "repo-srv-1",
+  }]
+
+  tail_from_end = true
+  forward_to    = [loki.process.access.receiver]
+}
+
+loki.process "access" {
+  stage.json {
+    expressions = {
+      status = "DownstreamStatus",
+      method = "RequestMethod",
+      router = "RouterName",
+    }
+  }
+
+  stage.labels {
+    values = {
+      status = "",
+    }
+  }
+
+  stage.replace {
+    expression = "(?i)(password|passwd|token|secret|authorization|access[_-]?key)([=: ]+)[^ ,;]+"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  forward_to = [loki.write.repo.receiver]
+}
+
+loki.source.file "nexus" {
+  targets = [
+    {
+      __path__     = "/var/lib/nexus-logs/nexus.log",
+      job          = "repo_nexus",
+      service_name = "nexus",
+      host         = "repo-srv-1",
+    },
+    {
+      __path__     = "/var/lib/nexus-logs/jvm.log",
+      job          = "repo_nexus",
+      service_name = "nexus",
+      host         = "repo-srv-1",
+    },
+    {
+      __path__     = "/var/lib/nexus-logs/request.log",
+      job          = "repo_nexus",
+      service_name = "nexus",
+      host         = "repo-srv-1",
+    },
+    {
+      __path__     = "/var/lib/nexus-logs/outbound-request.log",
+      job          = "repo_nexus",
+      service_name = "nexus",
+      host         = "repo-srv-1",
+    },
+  ]
+
+  tail_from_end = true
+  forward_to    = [loki.process.nexus.receiver]
+}
+
+loki.process "nexus" {
+  stage.replace {
+    expression = "(?i)(password|passwd|token|secret|authorization|access[_-]?key)([=: ]+)[^ ,;]+"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  forward_to = [loki.write.repo.receiver]
+}
+
+loki.source.file "host_auth" {
+  targets = [{
+    __path__     = "/var/log/auth.log",
+    job          = "repo_host_auth",
+    service_name = "host-auth",
+    host         = "repo-srv-1",
+  }]
+
+  tail_from_end = true
+  forward_to    = [loki.process.host_auth.receiver]
+}
+
+loki.process "host_auth" {
+  stage.regex {
+    expression = "(?P<level>error|failed|invalid|accepted|sudo|denied)"
+  }
+
+  stage.labels {
+    values = {
+      level = "",
+    }
+  }
+
+  stage.replace {
+    expression = "(?i)(password|passwd|token|secret|authorization|access[_-]?key)([=: ]+)[^ ,;]+"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  forward_to = [loki.write.repo.receiver]
+}
+
+loki.write "repo" {
+  endpoint {
+    url = "https://{{ repo_log_loki_url }}/loki/api/v1/push"
+
+    basic_auth {
+      username = "{{ repo_log_loki_user }}"
+      password = sys.env("LOKI_PASS")
+    }
+  }
+}

@@ -1,0 +1,148 @@
+---
+- name: Protect the public Loki API with Traefik Basic Authentication
+  hosts: monitoring_servers
+  gather_facts: false
+  become: true
+  vars:
+    loki_public_domain: logs-observability.our-world.ir
+    loki_public_user: lokiadmin
+    loki_public_auth_rotate: false
+    loki_stack_dir: /opt/services/loki-stack
+    traefik_stack_dir: /opt/services/traefik
+    loki_auth_file: /opt/services/traefik/dynamic/loki-htpasswd
+  pre_tasks:
+    - name: Require a high-entropy Loki public API password
+      ansible.builtin.assert:
+        that:
+          - secret_loki_password is defined
+          - secret_loki_password | length >= 48
+          - secret_loki_password | length <= 72
+        fail_msg: Loki public API password must contain 48 to 72 characters.
+      no_log: true
+
+    - name: Check whether the Loki Basic Auth user file already exists
+      ansible.builtin.stat:
+        path: "{{ loki_auth_file }}"
+      register: loki_auth_file_stat
+
+    - name: Generate the Loki htpasswd record without exposing its password
+      ansible.builtin.command:
+        argv:
+          - htpasswd
+          - -n
+          - -i
+          - -B
+          - "{{ loki_public_user }}"
+        stdin: "{{ secret_loki_password }}"
+      delegate_to: localhost
+      become: false
+      register: loki_public_htpasswd_record
+      changed_when: false
+      no_log: true
+      when: not loki_auth_file_stat.stat.exists or loki_public_auth_rotate | bool
+
+  tasks:
+    - name: Ensure Traefik dynamic configuration directory exists
+      ansible.builtin.file:
+        path: "{{ traefik_stack_dir }}/dynamic"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Install protected Loki Basic Auth user file
+      ansible.builtin.copy:
+        content: "{{ loki_public_htpasswd_record.stdout | trim }}\n"
+        dest: "{{ loki_auth_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+      no_log: true
+      notify: Restart Loki ingress
+      when: not loki_auth_file_stat.stat.exists or loki_public_auth_rotate | bool
+
+    - name: Enforce protected Loki Basic Auth file permissions
+      ansible.builtin.file:
+        path: "{{ loki_auth_file }}"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install Traefik Loki Basic Auth middleware
+      ansible.builtin.copy:
+        dest: "{{ traefik_stack_dir }}/dynamic/loki-auth.yml"
+        owner: root
+        group: root
+        mode: "0640"
+        content: |
+          http:
+            middlewares:
+              loki-public-auth:
+                basicAuth:
+                  usersFile: /etc/traefik/dynamic/loki-htpasswd
+                  removeHeader: true
+          # auth-file-fingerprint: {{ loki_public_htpasswd_record.stdout | trim | hash('sha256') }}
+      when: not loki_auth_file_stat.stat.exists or loki_public_auth_rotate | bool
+
+    - name: Protect the public Loki router
+      ansible.builtin.blockinfile:
+        path: "{{ loki_stack_dir }}/compose.yml"
+        marker: "      # {mark} ANSIBLE MANAGED LOKI PUBLIC AUTHENTICATION"
+        insertafter: '^      - traefik\.http\.routers\.loki\.service=loki$'
+        block: |2
+                - traefik.http.routers.loki.middlewares=loki-public-auth@file
+        validate: "docker compose --env-file {{ loki_stack_dir }}/.env -f %s config --quiet"
+        backup: true
+      notify: Restart Loki ingress
+
+    - name: Validate Loki Compose configuration
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env config --quiet
+        chdir: "{{ loki_stack_dir }}"
+      changed_when: false
+
+    - name: Apply public Loki authentication
+      ansible.builtin.meta: flush_handlers
+
+    - name: Verify unauthenticated public Loki query is rejected
+      ansible.builtin.uri:
+        url: "https://{{ loki_public_domain }}/loki/api/v1/labels"
+        method: GET
+        validate_certs: true
+        status_code: 401
+        return_content: false
+      delegate_to: localhost
+      become: false
+      register: loki_public_unauthenticated_check
+      changed_when: false
+
+    - name: Verify authenticated public Loki query succeeds
+      ansible.builtin.uri:
+        url: "https://{{ loki_public_domain }}/loki/api/v1/labels"
+        method: GET
+        url_username: "{{ loki_public_user }}"
+        url_password: "{{ secret_loki_password }}"
+        force_basic_auth: true
+        validate_certs: true
+        status_code: 200
+        return_content: false
+      delegate_to: localhost
+      become: false
+      register: loki_public_authenticated_check
+      changed_when: false
+      no_log: true
+
+    - name: Confirm Loki public access checks passed
+      ansible.builtin.assert:
+        that:
+          - loki_public_unauthenticated_check.status == 401
+          - loki_public_authenticated_check.status == 200
+        fail_msg: Loki public authentication checks did not return 401/200.
+
+  handlers:
+    - name: Recreate Loki with the protected router
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d loki
+        chdir: "{{ loki_stack_dir }}"
+      changed_when: true
+      listen: Restart Loki ingress

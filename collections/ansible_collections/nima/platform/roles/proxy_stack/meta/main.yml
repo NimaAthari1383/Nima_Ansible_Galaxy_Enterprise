@@ -1,0 +1,7 @@
+---
+galaxy_info:
+  author: Nima
+  description: Validate and optionally firewall the Nima VPN/proxy stack
+  license: MIT
+  min_ansible_version: '2.15'
+dependencies: []

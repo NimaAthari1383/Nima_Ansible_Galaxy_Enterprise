@@ -11,6 +11,7 @@ Environment production. hosts.yml defines group membership and connection settin
 ## Subdirectories
 
 - [group_vars](group_vars/README.md)
+- [host_vars](host_vars/README.md)
 
 ## Files
 
@@ -48,6 +49,7 @@ ansible-inventory -i inventories/production/hosts.yml --graph
 ## زیرپوشه‌ها
 
 - [group_vars](group_vars/README.md)
+- [host_vars](host_vars/README.md)
 
 ## فایل‌ها
 

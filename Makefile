@@ -1,10 +1,12 @@
 SHELL := /bin/bash
 COLLECTION_DIR := collections/ansible_collections/nima/platform
+VENV_DIR ?= .venv
+VENV_PYTHON := $(VENV_DIR)/bin/python
 INVENTORY ?= inventories/lab/hosts.yml
 PLAYBOOK ?=
 ARGS ?=
 
-.PHONY: help dev-deps runtime-deps deps static inventory lint yaml-lint syntax validate \
+.PHONY: help venv dev-deps runtime-deps deps static inventory lint yaml-lint syntax validate \
         build-collection list-playbooks runner runner-once test-runner run bootstrap baseline defaults docker docker-servers \
         network nginx observability zsh clean
 
@@ -20,11 +22,14 @@ help:
 	  'make runner         Watch files and run the interactive pipeline' \
 	  'make runner-once    Run the interactive pipeline once'
 
-dev-deps:
-	python3 -m pip install -r requirements-dev.txt
+venv:
+	@if [ ! -x "$(VENV_PYTHON)" ]; then python3 -m venv "$(VENV_DIR)"; fi
 
-runtime-deps:
-	python3 -m pip install -r requirements-runtime.txt
+dev-deps: venv
+	$(VENV_PYTHON) -m pip install -r requirements-dev.txt
+
+runtime-deps: venv
+	$(VENV_PYTHON) -m pip install -r requirements-runtime.txt
 
 deps:
 	ansible-galaxy collection install -r collections/requirements.yml -p collections --force

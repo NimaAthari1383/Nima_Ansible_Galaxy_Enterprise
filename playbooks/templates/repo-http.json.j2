@@ -1,0 +1,32 @@
+[
+  {
+    "targets": ["https://repo.our-world.ir/service/rest/v1/status"],
+    "labels": {
+      "server": "repo-srv-1",
+      "endpoint": "nexus-status",
+      "service": "nexus",
+      "display_name": "Nexus API health",
+      "blackbox_module": "http_website"
+    }
+  },
+  {
+    "targets": ["https://hub.our-world.ir/v2/"],
+    "labels": {
+      "server": "repo-srv-1",
+      "endpoint": "docker-registry-v2",
+      "service": "docker-registry",
+      "display_name": "Docker registry V2 challenge",
+      "blackbox_module": "http_registry_auth"
+    }
+  },
+  {
+    "targets": ["https://api.object.repo.our-world.ir/minio/health/ready"],
+    "labels": {
+      "server": "repo-srv-1",
+      "endpoint": "minio-ready",
+      "service": "minio",
+      "display_name": "MinIO readiness",
+      "blackbox_module": "http_website"
+    }
+  }
+]

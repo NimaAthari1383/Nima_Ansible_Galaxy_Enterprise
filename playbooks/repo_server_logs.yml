@@ -1,0 +1,287 @@
+---
+- name: Collect selected repository host and service logs with Alloy
+  hosts: repo_servers
+  gather_facts: true
+  become: true
+  vars:
+    repo_log_dir: /opt/services/host-monitoring/logging
+    repo_log_alloy_version: "v1.23.0"
+    repo_log_loki_url: logs-observability.our-world.ir
+    repo_log_loki_user: lokiadmin
+    repo_log_loki_password: "{{ secret_loki_password | default('') }}"
+    repo_log_traefik_dir: /opt/services/traefik
+    repo_log_nexus_volume: nexus_data
+    repo_log_metrics_port: 12345
+  pre_tasks:
+    - name: Require protected Loki credentials
+      ansible.builtin.assert:
+        that:
+          - repo_log_loki_password | length >= 48
+          - repo_log_loki_password | length <= 72
+        fail_msg: Loki credentials are missing or outside the supported length.
+      no_log: true
+
+  tasks:
+    - name: Create persistent Traefik log directory
+      ansible.builtin.file:
+        path: "{{ repo_log_traefik_dir }}/logs"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Persist Traefik access and application logs
+      ansible.builtin.blockinfile:
+        path: "{{ repo_log_traefik_dir }}/compose.yml"
+        marker: "      # {mark} ANSIBLE MANAGED PERSISTENT LOGS"
+        insertafter: '^      - /var/run/docker\.sock:/var/run/docker\.sock:ro$'
+        block: |2
+                - ./logs:/logs
+        backup: true
+
+    - name: Enable privacy-filtered JSON access logging in Traefik
+      ansible.builtin.blockinfile:
+        path: "{{ repo_log_traefik_dir }}/compose.yml"
+        marker: "      # {mark} ANSIBLE MANAGED PRIVACY FILTERED ACCESS LOGS"
+        insertafter: '^      - --entrypoints\.https\.address=:443$'
+        block: |2
+                - --accesslog=true
+                - --accesslog.filepath=/logs/access.log
+                - --accesslog.format=json
+                - --accesslog.fields.headers.defaultmode=drop
+                - --accesslog.fields.queryparameters.defaultmode=drop
+        backup: true
+
+    - name: Bound Traefik log retention
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/repo-traefik
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          /opt/services/traefik/logs/*.log {
+              daily
+              rotate 7
+              maxsize 50M
+              compress
+              delaycompress
+              missingok
+              notifempty
+              copytruncate
+          }
+
+    - name: Validate Traefik log rotation policy without rotating files
+      ansible.builtin.command:
+        cmd: logrotate -d /etc/logrotate.d/repo-traefik
+      changed_when: false
+
+    - name: Validate Traefik Compose configuration
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env config --quiet
+        chdir: "{{ repo_log_traefik_dir }}"
+      changed_when: false
+
+    - name: Recreate Traefik with persistent privacy-filtered logs
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d traefik
+        chdir: "{{ repo_log_traefik_dir }}"
+      register: repo_log_traefik_up
+      changed_when: >-
+        'Recreated' in repo_log_traefik_up.stdout or
+        'Started' in repo_log_traefik_up.stdout or
+        'Created' in repo_log_traefik_up.stdout
+
+    - name: Create Alloy configuration directory
+      ansible.builtin.file:
+        path: "{{ repo_log_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Install protected Alloy environment file
+      ansible.builtin.template:
+        src: templates/repo-alloy.env.j2
+        dest: "{{ repo_log_dir }}/.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    - name: Install Alloy log selection and redaction configuration
+      ansible.builtin.template:
+        src: templates/repo-alloy.alloy.j2
+        dest: "{{ repo_log_dir }}/config.alloy"
+        owner: root
+        group: root
+        mode: "0640"
+      notify: Restart repository Alloy
+
+    - name: Install repository Alloy Compose service
+      ansible.builtin.template:
+        src: templates/repo-alloy-compose.yml.j2
+        dest: "{{ repo_log_dir }}/compose.yml"
+        owner: root
+        group: root
+        mode: "0640"
+
+    - name: Remove stopped Promtail service from the previous logging setup
+      ansible.builtin.command:
+        cmd: >-
+          sh -c 'if docker container inspect promtail-repo-srv-1 >/dev/null 2>&1;
+          then docker rm -f promtail-repo-srv-1; else exit 0; fi'
+        chdir: "{{ repo_log_dir }}"
+      register: repo_old_promtail_remove
+      changed_when: repo_old_promtail_remove.stdout | trim | length > 0
+
+    - name: Validate Alloy Compose configuration
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env config --quiet
+        chdir: "{{ repo_log_dir }}"
+      changed_when: false
+
+    - name: Apply changed Alloy configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check whether repository Alloy image is already available
+      ansible.builtin.command:
+        cmd: docker image inspect hub.our-world.ir/grafana/alloy:{{ repo_log_alloy_version }}
+      register: repo_alloy_image_check
+      changed_when: false
+      failed_when: false
+
+    - name: Pull repository Alloy image when it is not already available
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env pull alloy
+        chdir: "{{ repo_log_dir }}"
+      register: repo_alloy_pull
+      changed_when: "'Pulled' in repo_alloy_pull.stdout"
+      no_log: true
+      when: repo_alloy_image_check.rc != 0
+
+    - name: Validate Alloy configuration using the pinned image
+      ansible.builtin.command:
+        cmd: >-
+          docker compose --env-file .env run --rm --no-deps alloy
+          validate /etc/alloy/config.alloy
+        chdir: "{{ repo_log_dir }}"
+      changed_when: false
+      no_log: true
+
+    - name: Start repository Alloy
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d alloy
+        chdir: "{{ repo_log_dir }}"
+      register: repo_alloy_up
+      changed_when: >-
+        'Recreated' in repo_alloy_up.stdout or
+        'Started' in repo_alloy_up.stdout or
+        'Created' in repo_alloy_up.stdout
+
+    - name: Check Alloy process health endpoint
+      ansible.builtin.uri:
+        url: "http://{{ ansible_facts.default_ipv4.address }}:{{ repo_log_metrics_port }}/-/ready"
+        status_code: 200
+        return_content: false
+      register: repo_alloy_ready
+      retries: 12
+      delay: 5
+      until: repo_alloy_ready.status == 200
+      changed_when: false
+
+  handlers:
+    - name: Restart repository Alloy
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env restart alloy
+        chdir: "{{ repo_log_dir }}"
+      changed_when: true
+
+- name: Scrape and alert on repository log delivery
+  hosts: monitoring_servers
+  gather_facts: false
+  become: true
+  vars:
+    repo_metrics_scraper_ip: "{{ hostvars['repo-srv-1']['repo_metrics_scraper_ip'] }}"
+    repo_log_metrics_port: 12345
+  tasks:
+    - name: Remove the obsolete Promtail metrics firewall rule
+      ansible.builtin.command:
+        argv: [iptables, -D, CHECK_INPUT, -s, "{{ repo_metrics_scraper_ip }}/32", -p, tcp, --dport, "9080", -m, comment, --comment, Prometheus-metrics-from-monlog, -j, ACCEPT]
+      delegate_to: repo-srv-1
+      register: repo_old_promtail_firewall_remove
+      changed_when: repo_old_promtail_firewall_remove.rc == 0
+      failed_when: repo_old_promtail_firewall_remove.rc not in [0, 1]
+
+    - name: Remove the obsolete Promtail scrape job
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        marker: "# {mark} ANSIBLE MANAGED REPO PROMTAIL SCRAPE"
+        state: absent
+      notify: Reload repository monitoring config
+
+    - name: Check Alloy metrics firewall rule
+      ansible.builtin.command:
+        argv: [iptables, -C, CHECK_INPUT, -s, "{{ repo_metrics_scraper_ip }}/32", -p, tcp, --dport, "{{ repo_log_metrics_port }}", -m, comment, --comment, Prometheus-metrics-from-monlog, -j, ACCEPT]
+      delegate_to: repo-srv-1
+      register: repo_alloy_firewall_check
+      changed_when: false
+      failed_when: repo_alloy_firewall_check.rc not in [0, 1]
+
+    - name: Open Alloy metrics only to the monitoring server
+      ansible.builtin.command:
+        argv: [iptables, -I, CHECK_INPUT, "3", -s, "{{ repo_metrics_scraper_ip }}/32", -p, tcp, --dport, "{{ repo_log_metrics_port }}", -m, comment, --comment, Prometheus-metrics-from-monlog, -j, ACCEPT]
+      delegate_to: repo-srv-1
+      when: repo_alloy_firewall_check.rc == 1
+      register: repo_alloy_firewall_add
+      changed_when: repo_alloy_firewall_add.rc == 0
+
+    - name: Persist Alloy metrics firewall rules
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      delegate_to: repo-srv-1
+      when: repo_old_promtail_firewall_remove.changed or repo_alloy_firewall_check.rc == 1
+      changed_when: true
+
+    - name: Add repository Alloy scrape job
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        marker: "# {mark} ANSIBLE MANAGED REPO ALLOY SCRAPE"
+        insertafter: '^# END ANSIBLE MANAGED REPO SERVER SCRAPES$'
+        block: |
+          - job_name: repo-alloy
+            static_configs:
+              - targets: [repo.our-world.ir:{{ repo_log_metrics_port }}]
+                labels:
+                  server: repo-srv-1
+                  service: log-shipper
+      notify: Reload repository monitoring config
+
+    - name: Validate Prometheus configuration with the new log shipper
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+      changed_when: false
+
+    - name: Validate repository alert rules
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check rules /etc/prometheus/alerts/repo-server.rules
+      changed_when: false
+
+    - name: Apply Alloy scrape configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for Alloy metrics to become scrapeable
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool query instant http://127.0.0.1:9090 'up{job="repo-alloy"}'
+      register: repo_alloy_scrape
+      changed_when: false
+      retries: 12
+      delay: 5
+      until: "' 1' in repo_alloy_scrape.stdout"
+      when: not ansible_check_mode
+
+  handlers:
+    - name: Reload Prometheus after adding the repository log shipper
+      ansible.builtin.command:
+        cmd: docker kill --signal=HUP prometheus
+      changed_when: true
+      listen: Reload repository monitoring config

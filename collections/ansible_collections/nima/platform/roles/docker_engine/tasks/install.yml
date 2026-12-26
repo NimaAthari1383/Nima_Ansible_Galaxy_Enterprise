@@ -10,6 +10,7 @@
   tags:
     - docker_apt_key-install
     - docker-install
+  when: docker_engine_manage_repository | bool
 
 - name: Configure insecure APT policy when explicitly requested
   become: true
@@ -22,7 +23,9 @@
       Acquire::AllowInsecureRepositories "true";
       Acquire::AllowDowngradeToInsecureRepositories "true";
       APT::Get::AllowUnauthenticated "true";
-  when: docker_engine_repo_allow_insecure | bool
+  when:
+    - docker_engine_manage_repository | bool
+    - docker_engine_repo_allow_insecure | bool
 
 - name: Remove insecure APT policy when not requested
   become: true
@@ -39,9 +42,14 @@
     owner: root
     group: root
     mode: '0644'
-    # validate_certs: "{{ docker_engine_validate_certs }}"
-    validate_certs: "false"
-  when: docker_engine_private_repo_base_url | bool
+    validate_certs: "{{ docker_engine_validate_certs }}"
+  environment:
+    http_proxy: "{{ docker_engine_http_proxy }}"
+    https_proxy: "{{ docker_engine_https_proxy }}"
+    HTTP_PROXY: "{{ docker_engine_http_proxy }}"
+    HTTPS_PROXY: "{{ docker_engine_https_proxy }}"
+  no_log: true
+  when: docker_engine_manage_repository | bool and docker_engine_private_repo_base_url | bool
 
 - name: Download Public Docker repository signing key
   become: true
@@ -51,9 +59,16 @@
     owner: root
     group: root
     mode: '0644'
-    # validate_certs: "{{ docker_engine_validate_certs }}"
-    validate_certs: "false"
-  when: docker_engine_private_repo_base_url | bool
+    validate_certs: "{{ docker_engine_validate_certs }}"
+  environment:
+    http_proxy: "{{ docker_engine_http_proxy }}"
+    https_proxy: "{{ docker_engine_https_proxy }}"
+    HTTP_PROXY: "{{ docker_engine_http_proxy }}"
+    HTTPS_PROXY: "{{ docker_engine_https_proxy }}"
+  when:
+    - docker_engine_manage_repository | bool
+    - docker_engine_public_repo_base_url | bool
+    - not docker_engine_private_repo_base_url | bool
 
 - name: Configure Docker APT repository
   become: true
@@ -64,13 +79,14 @@
     group: root
     mode: '0644'
   register: docker_engine_repository
+  when: docker_engine_manage_repository | bool
 
 - name: Install Docker packages
   become: true
   ansible.builtin.apt:
     name: "{{ docker_engine_packages }}"
     state: "{{ docker_engine_package_state }}"
-    update_cache: "{{ docker_engine_repository.changed }}"
+    update_cache: "{{ docker_engine_repository.changed | default(false) }}"
     allow_unauthenticated: "{{ docker_engine_repo_allow_insecure }}"
 
 - name: Ensure Docker service is enabled and running

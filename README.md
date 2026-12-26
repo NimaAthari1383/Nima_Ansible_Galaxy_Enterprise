@@ -89,6 +89,14 @@ Never commit plaintext passwords, tokens, private keys, or local secret files. U
 
 See [Secrets](docs/03-secrets.md) and [Inventory design](docs/02-inventory.md).
 
+## GitLab deployment
+
+For a new GitLab CE Omnibus deployment on Docker, see the Persian [GitLab setup guide](docs/gitlab-setup-fa.md). The deployment playbook is `playbooks/gitlab_server.yml`; it targets the `gitlab_servers` inventory group and reads credentials from Ansible Vault. Add the real host and DNS settings before running it.
+
+## Repository server monitoring
+
+The focused production monitoring workflow for Nexus, MinIO, Traefik and the `repo-srv-1` host is documented in [Repository server observability](docs/repo-server-observability-fa.md). Metrics and dashboard provisioning use `playbooks/repo_server_monitoring.yml`; protected Loki log shipping uses `playbooks/repo_server_logs.yml`.
+
 ## Collection
 
 The maintained collection is `nima.platform`. Third-party runtime dependencies are declared in `collections/requirements.yml` and installed with `make deps`. Build the local collection artifact with `make build-collection`.

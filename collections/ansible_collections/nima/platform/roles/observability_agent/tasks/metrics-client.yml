@@ -1,0 +1,58 @@
+---
+- name: Validate metrics listener address
+  ansible.builtin.assert:
+    that:
+      - observability_agent_metrics_bind_address is match('^[0-9a-fA-F:.]+$')
+      - observability_agent_metrics_bind_address | length > 0
+    fail_msg: observability_agent_metrics_bind_address must be a literal IPv4 or IPv6 address.
+
+- name: Create metrics client directory
+  ansible.builtin.file:
+    path: "{{ observability_agent_metrics_dir }}"
+    state: directory
+    owner: "{{ observability_agent_owner }}"
+    group: "{{ observability_agent_group }}"
+    mode: "0750"
+
+- name: Render host metrics Compose file
+  ansible.builtin.template:
+    src: metrics-compose.yml.j2
+    dest: "{{ observability_agent_metrics_dir }}/compose.yml"
+    owner: "{{ observability_agent_owner }}"
+    group: "{{ observability_agent_group }}"
+    mode: "0640"
+
+- name: Validate host metrics Compose file
+  ansible.builtin.command:
+    cmd: docker compose -f compose.yml config --quiet
+    chdir: "{{ observability_agent_metrics_dir }}"
+  when: not ansible_check_mode
+  changed_when: false
+
+- name: Start host and container metric exporters
+  ansible.builtin.command:
+    cmd: docker compose -f compose.yml up -d --pull missing
+    chdir: "{{ observability_agent_metrics_dir }}"
+  when: not ansible_check_mode
+  register: observability_agent_metrics_up
+  changed_when: >-
+    'Started' in observability_agent_metrics_up.stdout or
+    'Recreated' in observability_agent_metrics_up.stdout or
+    'Created' in observability_agent_metrics_up.stdout
+
+- name: Read metrics exporter state
+  ansible.builtin.command:
+    cmd: docker compose -f compose.yml ps --format json
+    chdir: "{{ observability_agent_metrics_dir }}"
+  when: not ansible_check_mode
+  register: observability_agent_metrics_ps
+  changed_when: false
+
+- name: Assert both metric exporters are running
+  ansible.builtin.assert:
+    that:
+      - "'node-exporter' in observability_agent_metrics_ps.stdout"
+      - "'cadvisor' in observability_agent_metrics_ps.stdout"
+      - "'running' in observability_agent_metrics_ps.stdout"
+    fail_msg: Host or container metrics exporter did not start successfully.
+  when: not ansible_check_mode

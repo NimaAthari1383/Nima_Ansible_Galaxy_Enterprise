@@ -1,0 +1,16 @@
+---
+repo_metrics_scraper_ip: 185.18.214.104
+repo_metrics_traefik_port: 8082
+repo_metrics_minio_endpoint: api.object.repo.our-world.ir
+repo_metrics_minio_accesskey_file: /opt/services/host-monitoring/secrets/minio-prometheus-accesskey.json
+repo_metrics_nexus_username: "monlog_user"
+linux_baseline_iptables_extra_rules:
+  - >-
+    -A CHECK_INPUT -s {{ repo_metrics_scraper_ip }}/32 -p tcp -m tcp --dport 9100
+    -m comment --comment "Prometheus-metrics-from-monlog" -j ACCEPT
+  - >-
+    -A CHECK_INPUT -s {{ repo_metrics_scraper_ip }}/32 -p tcp -m tcp --dport 8080
+    -m comment --comment "Prometheus-metrics-from-monlog" -j ACCEPT
+  - >-
+    -A CHECK_INPUT -s {{ repo_metrics_scraper_ip }}/32 -p tcp -m tcp --dport 12345
+    -m comment --comment "Prometheus-metrics-from-monlog" -j ACCEPT

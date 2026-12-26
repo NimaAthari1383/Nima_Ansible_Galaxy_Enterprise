@@ -2,8 +2,20 @@
 - name: Validate Docker role platform
   ansible.builtin.assert:
     that:
-      - ansible_os_family == 'Debian'
+      - ansible_facts['os_family'] == 'Debian'
+      - not docker_engine_manage_repository | bool or (docker_engine_private_repo_base_url | bool or docker_engine_public_repo_base_url | bool)
     fail_msg: "nima.platform.docker_engine currently supports Debian-family systems only."
+
+- name: Remove role-managed Docker repository when using distribution packages
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/docker.list
+    - /etc/apt/keyrings/docker.asc
+  when: not docker_engine_manage_repository | bool
+  tags: [docker_install]
 
 - name: Install Docker prerequisites
   ansible.builtin.import_tasks: dependencies.yml

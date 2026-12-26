@@ -6,10 +6,10 @@ docker_engine_no_proxy: localhost,127.0.0.1,repo.our-world.ir,.our-world.ir
 
 docker_engine_log_max_file: "5"
 docker_engine_log_max_size: "100m"
-docker_engine_registry_mirror: https://repo.our-world.ir
+docker_engine_registry_mirror: https://hub.our-world.ir
 
 # For Global & Internal Repo
-docker_engine_repo_distribution: resolute
+docker_engine_repo_distribution: "{{ ansible_facts['distribution_release'] }}"
 docker_engine_repo_component: stable
 docker_engine_repo_architecture: amd64
 
@@ -22,6 +22,6 @@ docker_engine_public_repo_base_url: true
 docker_engine_repo_public_base_url: https://download.docker.com/linux/ubuntu
 
 # Keep this true only if the internal mirror is intentionally unsigned/untrusted.
-docker_engine_repo_allow_insecure: true
+docker_engine_repo_allow_insecure: false
 docker_engine_validate_certs: true
 docker_engine_package_state: present

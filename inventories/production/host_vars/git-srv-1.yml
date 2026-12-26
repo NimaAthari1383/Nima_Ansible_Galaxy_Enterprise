@@ -1,0 +1,9 @@
+---
+# Use Ubuntu's mirrored packages on this host because the outbound proxy blocks
+# download.docker.com and the configured Docker APT mirror endpoint is unavailable.
+docker_engine_manage_repository: false
+docker_engine_packages:
+  - docker.io
+  - docker-compose-v2
+docker_engine_package_state: present
+docker_engine_repo_allow_insecure: false

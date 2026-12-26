@@ -4,6 +4,11 @@
   when: observability_agent_method == "prom"
   tags: [observability, promtail]
 
+- name: Configure metrics-only monitoring client
+  ansible.builtin.import_tasks: metrics-client.yml
+  when: observability_agent_method == "metrics"
+  tags: [observability, metrics]
+
 - name: Reject unfinished Elastic Agent mode
   ansible.builtin.fail:
     msg: >-

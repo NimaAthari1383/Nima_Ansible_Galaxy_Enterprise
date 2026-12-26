@@ -1,0 +1,24 @@
+---
+gitlab_stack_dir: /opt/services/gitlab
+gitlab_image: gitlab/gitlab-ce:19.1.1-ce.0
+gitlab_domain: git.example.com
+gitlab_registry_domain: "{{ gitlab_domain }}"
+gitlab_external_url: "https://{{ gitlab_domain }}"
+gitlab_registry_port: 5050
+gitlab_registry_external_url: "https://{{ gitlab_registry_domain }}:{{ gitlab_registry_port }}"
+gitlab_ssh_port: 2222
+gitlab_smtp_enabled: false
+gitlab_smtp_address: ''
+gitlab_smtp_port: 587
+gitlab_smtp_user: ''
+gitlab_smtp_password: ''
+gitlab_smtp_domain: ''
+gitlab_backup_keep_time: 604800
+gitlab_backup_remote_enabled: false
+gitlab_minio_endpoint: ''
+gitlab_minio_access_key: ''
+gitlab_minio_secret_key: ''
+gitlab_minio_backup_bucket: ''
+gitlab_registry_enabled: true
+gitlab_registry_storage_s3_enabled: false
+gitlab_registry_minio_bucket: ''

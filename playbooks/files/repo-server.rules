@@ -1,0 +1,344 @@
+groups:
+  - name: repo-server-health
+    rules:
+      - alert: RepoNodeExporterDown
+        expr: up{job="repo-node"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: host
+        annotations:
+          summary: "repo-srv-1 host metrics are unavailable"
+          description: "Prometheus cannot scrape node-exporter on repo-srv-1. Check host reachability and the monitoring firewall rule."
+
+      - alert: RepoCadvisorDown
+        expr: up{job="repo-cadvisor"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: containers
+        annotations:
+          summary: "Container metrics are unavailable on repo-srv-1"
+          description: "Prometheus cannot scrape cAdvisor on repo-srv-1."
+
+      - alert: RepoAlloyDown
+        expr: up{job="repo-alloy"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: logging
+        annotations:
+          summary: "Repository log shipper is unavailable"
+          description: "Prometheus cannot scrape Alloy on repo-srv-1. Check the log shipper container and its restricted metrics firewall rule."
+
+      - alert: RepoAlloyDroppedEntries
+        expr: sum(rate(loki_write_dropped_entries_total{job="repo-alloy"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: logging
+        annotations:
+          summary: "Alloy is dropping repository log entries"
+          description: "Check Loki connectivity, authentication and ingestion limits for repo-srv-1."
+
+      - alert: RepoTraefikMetricsDown
+        expr: up{job="repo-traefik"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: traefik
+        annotations:
+          summary: "Traefik metrics are unavailable on repo-srv-1"
+          description: "The source-restricted Traefik metrics endpoint cannot be scraped. Check Traefik and the Docker firewall."
+
+      - alert: RepoNexusMetricsDown
+        expr: up{job="repo-nexus"} == 0
+        for: 3m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus internal metrics are unavailable"
+          description: "Check the nx-metrics-all account, password file and Nexus metrics endpoint."
+
+      - alert: RepoNexusJvmHeapHigh
+        expr: jvm_memory_heap_used{job="repo-nexus"} / jvm_memory_heap_max{job="repo-nexus"} > 0.90
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus JVM heap usage is above 90%"
+          description: "Nexus heap use has stayed above 90% for 10 minutes. Review workload and JVM sizing before the process runs out of memory."
+
+      - alert: RepoNexusJvmHeapCritical
+        expr: jvm_memory_heap_used{job="repo-nexus"} / jvm_memory_heap_max{job="repo-nexus"} > 0.95
+        for: 5m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus JVM heap usage is above 95%"
+          description: "Nexus is close to exhausting its configured JVM heap. Investigate memory pressure and recent workload changes."
+
+      - alert: RepoNexusFileDescriptorsHigh
+        expr: jvm_fd_usage{job="repo-nexus"} > 0.90
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus is using more than 90% of its file descriptor limit"
+          description: "Check Nexus connections, clients, and host file descriptor limits."
+
+      - alert: RepoNexusHttp5xxHigh
+        expr: rate(org_sonatype_nexus_metrics_InstrumentedFilter_responseCodes_serverError_total{job="repo-nexus"}[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus is returning a sustained rate of HTTP 5xx responses"
+          description: "Nexus has returned more than six HTTP 5xx responses per minute for 10 minutes. Check application and upstream logs."
+
+      - alert: RepoNexusHttpP95Slow
+        expr: org_sonatype_nexus_metrics_InstrumentedFilter_requests{job="repo-nexus",quantile="0.95"} > 2
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus HTTP p95 latency is above 2 seconds"
+          description: "Nexus request latency has remained high for 10 minutes. Check JVM pressure, blobstore latency and upstream storage."
+
+      - alert: RepoNexusHttpP95Critical
+        expr: org_sonatype_nexus_metrics_InstrumentedFilter_requests{job="repo-nexus",quantile="0.95"} > 5
+        for: 5m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus HTTP p95 latency is above 5 seconds"
+          description: "Nexus request latency has remained critically high for 5 minutes. Check application health and storage immediately."
+
+      - alert: RepoNexusJettyQueueHigh
+        expr: max({job="repo-nexus",__name__=~"org_eclipse_jetty_util_thread_QueuedThreadPool_qtp[0-9]+_jobs_queue_utilization"}) > 0.90
+        for: 5m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: nexus
+        annotations:
+          summary: "Nexus Jetty worker queue is above 90% capacity"
+          description: "The queued HTTP worker pool has remained above 90% utilization for 5 minutes. Check Nexus request latency and worker saturation."
+
+      - alert: RepoMinIOMetricsDown
+        expr: up{job=~"repo-minio-.*"} == 0
+        for: 3m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: minio
+        annotations:
+          summary: "MinIO {{ $labels.metric_group }} metrics are unavailable"
+          description: "Check the dedicated metrics access key, TLS endpoint and MinIO service."
+
+      - alert: RepoMinIOCapacityLow
+        expr: >-
+          minio_cluster_capacity_usable_free_bytes{job="repo-minio-cluster"}
+          / minio_cluster_capacity_usable_total_bytes{job="repo-minio-cluster"} < 0.15
+          and minio_cluster_capacity_usable_free_bytes{job="repo-minio-cluster"}
+          / minio_cluster_capacity_usable_total_bytes{job="repo-minio-cluster"} >= 0.08
+        for: 15m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: minio
+        annotations:
+          summary: "MinIO usable free capacity is below 15%"
+          description: "MinIO bucket data is approaching the usable storage limit."
+
+      - alert: RepoMinIOCapacityCritical
+        expr: >-
+          minio_cluster_capacity_usable_free_bytes{job="repo-minio-cluster"}
+          / minio_cluster_capacity_usable_total_bytes{job="repo-minio-cluster"} < 0.08
+        for: 5m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: minio
+        annotations:
+          summary: "MinIO usable free capacity is below 8%"
+          description: "MinIO may soon be unable to accept object writes. Review storage and bucket retention."
+
+      - alert: RepoMinIOAuthFailuresHigh
+        expr: sum(rate(minio_s3_requests_rejected_auth_total{job="repo-minio-cluster"}[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: security
+        annotations:
+          summary: "MinIO is rejecting a sustained stream of S3 authentication attempts"
+          description: "More than 6 authentication failures per minute have persisted. Review client identities and access logs."
+
+      - alert: RepoTraefikHigh5xxRatio
+        expr: >-
+          sum(rate(traefik_entrypoint_requests_total{job="repo-traefik",code=~"5.."}[5m]))
+          / clamp_min(sum(rate(traefik_entrypoint_requests_total{job="repo-traefik"}[5m])), 0.1) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: traefik
+        annotations:
+          summary: "Traefik 5xx responses exceed 5%"
+          description: "More than 5% of observed edge requests returned 5xx for 10 minutes. Check upstreams and Nexus/MinIO health."
+
+      - alert: RepoTraefikAuthFailuresHigh
+        expr: sum(rate(traefik_entrypoint_requests_total{job="repo-traefik",code=~"401|403"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: security
+        annotations:
+          summary: "High rate of unauthorized requests at the repository edge"
+          description: "Traefik is returning more than 60 401/403 responses per minute. Review source IPs and access logs."
+
+      - alert: RepoServiceEndpointDown
+        expr: probe_success{job="repo-http"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          server: repo-srv-1
+        annotations:
+          summary: "{{ $labels.display_name }} is unavailable"
+          description: "The HTTPS health check for {{ $labels.service }} failed. Check its endpoint, certificate and reverse-proxy route."
+
+      - alert: RepoServiceResponseSlow
+        expr: probe_duration_seconds{job="repo-http"} > 5
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+        annotations:
+          summary: "{{ $labels.display_name }} response time is above 5 seconds"
+          description: "The public health check for {{ $labels.service }} has remained slow for 10 minutes."
+
+      - alert: RepoCertificateExpiringSoon
+        expr: >-
+          (probe_ssl_earliest_cert_expiry{job="repo-http"} - time()) < 30 * 24 * 3600
+          and (probe_ssl_earliest_cert_expiry{job="repo-http"} - time()) >= 14 * 24 * 3600
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+        annotations:
+          summary: "TLS certificate for {{ $labels.service }} expires within 30 days"
+          description: "Certificate on {{ $labels.instance }} has less than 30 days remaining."
+
+      - alert: RepoCertificateExpiringCritical
+        expr: (probe_ssl_earliest_cert_expiry{job="repo-http"} - time()) < 14 * 24 * 3600
+        for: 10m
+        labels:
+          severity: critical
+          server: repo-srv-1
+        annotations:
+          summary: "TLS certificate for {{ $labels.service }} expires within 14 days"
+          description: "Certificate on {{ $labels.instance }} has less than 14 days remaining."
+
+      - alert: RepoRootFilesystemFilling
+        expr: >-
+          (node_filesystem_avail_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}
+          / node_filesystem_size_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}) < 0.15
+          and (node_filesystem_avail_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}
+          / node_filesystem_size_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}) >= 0.08
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: disk
+        annotations:
+          summary: "Repository server root filesystem has less than 15% free"
+          description: "The root filesystem on repo-srv-1 is approaching capacity."
+
+      - alert: RepoRootFilesystemCritical
+        expr: >-
+          (node_filesystem_avail_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}
+          / node_filesystem_size_bytes{job="repo-node",mountpoint="/",fstype!~"tmpfs|overlay|squashfs"}) < 0.08
+        for: 5m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: disk
+        annotations:
+          summary: "Repository server root filesystem has less than 8% free"
+          description: "Nexus storage may fail soon; investigate disk usage on repo-srv-1."
+
+      - alert: RepoMemoryPressure
+        expr: (node_memory_MemAvailable_bytes{job="repo-node"} / node_memory_MemTotal_bytes{job="repo-node"}) < 0.10
+        for: 10m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: memory
+        annotations:
+          summary: "Available memory on repo-srv-1 is below 10%"
+          description: "Nexus, MinIO and host services may be under memory pressure."
+
+      - alert: RepoMemoryCritical
+        expr: (node_memory_MemAvailable_bytes{job="repo-node"} / node_memory_MemTotal_bytes{job="repo-node"}) < 0.05
+        for: 5m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: memory
+        annotations:
+          summary: "Available memory on repo-srv-1 is below 5%"
+          description: "The repository host is at risk of memory exhaustion."
+
+      - alert: RepoCpuPressure
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{job="repo-node",mode="idle"}[5m]))) > 0.85
+        for: 15m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: cpu
+        annotations:
+          summary: "CPU usage on repo-srv-1 has stayed above 85%"
+          description: "Review Nexus, MinIO and Traefik load and the host process list."
+
+      - alert: RepoCpuCritical
+        expr: (1 - avg by (instance) (rate(node_cpu_seconds_total{job="repo-node",mode="idle"}[5m]))) > 0.95
+        for: 10m
+        labels:
+          severity: critical
+          server: repo-srv-1
+          service: cpu
+        annotations:
+          summary: "CPU usage on repo-srv-1 has stayed above 95%"
+          description: "The repository host may be unable to serve Nexus, MinIO or registry requests normally."
+
+      - alert: RepoContainerRestarted
+        expr: changes(container_start_time_seconds{job="repo-cadvisor",name=~".*(nexus|traefik|minio)-repo-srv-1.*"}[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          server: repo-srv-1
+          service: containers
+        annotations:
+          summary: "A repository service container restarted"
+          description: "Container {{ $labels.name }} has restarted in the last 15 minutes. Check its logs and Docker events."

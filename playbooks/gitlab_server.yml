@@ -1,0 +1,8 @@
+---
+- name: Deploy GitLab Omnibus container
+  hosts: "{{ target_hosts | default('gitlab_servers') }}"
+  gather_facts: false
+  become: true
+  roles:
+    - role: nima.platform.gitlab_stack
+      tags: [gitlab]

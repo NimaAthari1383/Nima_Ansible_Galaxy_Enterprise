@@ -51,6 +51,18 @@
         -type f -exec chmod 0644 {} +
       changed_when: false
 
+    - name: Give public website probes enough time for slow DNS/TLS responses
+      ansible.builtin.replace:
+        path: "{{ monitoring_stack_dir }}/blackbox/blackbox-exporter.yml"
+        regexp: '^(\s+timeout: )10s$'
+        replace: '\g<1>20s'
+
+    - name: Set a matching scrape timeout for public website probes
+      ansible.builtin.replace:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        regexp: '(?s)(- job_name: website-http\n)(?!\s+scrape_timeout:)'
+        replace: '\g<1>  scrape_timeout: 20s\n'
+
     - name: Remove undefined Traefik middleware labels
       ansible.builtin.replace:
         path: "{{ monitoring_stack_dir }}/compose.yml"
@@ -78,7 +90,7 @@
     - name: Remove undefined Loki and Pushgateway middleware labels
       ansible.builtin.replace:
         path: "{{ item }}"
-        regexp: '^\s*- traefik\.http\.routers\.(loki|pushgateway)\.middlewares=.*\n'
+        regexp: '(?m)^[ \t]*- traefik\.http\.routers\.(loki|pushgateway)\.middlewares=(?!loki-public-auth@file).*$\n?'
         replace: ''
       loop:
         - "{{ monitoring_stack_dir }}/compose.yml"

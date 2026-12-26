@@ -1,0 +1,527 @@
+---
+- name: Secure and deploy repository host exporters
+  hosts: repo_servers
+  gather_facts: true
+  become: true
+  tags: [repo_monitoring, repo_exporters, metrics]
+  pre_tasks:
+    - name: Require a protected Nexus metrics password when Nexus scraping is enabled
+      ansible.builtin.assert:
+        that:
+          - (secret_nexus_prometheus_password | default('') | length) > 0
+        fail_msg: Set secret_nexus_prometheus_password in the ignored production secret.yml before enabling the Nexus scrape.
+      when: repo_metrics_nexus_username | length > 0
+      no_log: true
+    - name: Check whether each Prometheus firewall rule already exists
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -C
+          - CHECK_INPUT
+          - -s
+          - "{{ repo_metrics_scraper_ip }}/32"
+          - -p
+          - tcp
+          - -m
+          - tcp
+          - --dport
+          - "{{ item }}"
+          - -m
+          - comment
+          - --comment
+          - Prometheus-metrics-from-monlog
+          - -j
+          - ACCEPT
+      loop: [9100, 8080, 12345]
+      register: repo_metrics_firewall_checks
+      check_mode: false
+      changed_when: false
+      failed_when: repo_metrics_firewall_checks.rc not in [0, 1]
+
+    - name: Allow Prometheus through the host INPUT firewall
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -I
+          - CHECK_INPUT
+          - "3"
+          - -s
+          - "{{ repo_metrics_scraper_ip }}/32"
+          - -p
+          - tcp
+          - -m
+          - tcp
+          - --dport
+          - "{{ item.item }}"
+          - -m
+          - comment
+          - --comment
+          - Prometheus-metrics-from-monlog
+          - -j
+          - ACCEPT
+      loop: "{{ repo_metrics_firewall_checks.results }}"
+      when: item.rc == 1
+      register: repo_metrics_firewall_insertions
+      changed_when: repo_metrics_firewall_insertions.rc == 0
+
+    - name: Persist repository exporter firewall rules
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      when: >-
+        (repo_metrics_firewall_checks.results | selectattr('rc', 'equalto', 1) | list | length) > 0
+      changed_when: true
+
+  roles:
+    - role: nima.platform.observability_agent
+      tags: [observability, metrics]
+
+- name: Enable source-restricted Traefik and MinIO application metrics
+  hosts: repo_servers
+  gather_facts: true
+  become: true
+  tags: [repo_monitoring, repo_firewall, application_metrics]
+  tasks:
+    - name: Check existing Traefik metrics allow rule
+      ansible.builtin.command:
+        argv: [iptables, -C, DOCKER-USER, -s, "{{ repo_metrics_scraper_ip }}/32", -p, tcp, --dport, "{{ repo_metrics_traefik_port }}", -m, comment, --comment, Prometheus-Traefik-metrics-from-monlog, -j, ACCEPT]
+      register: repo_traefik_allow_check
+      check_mode: false
+      changed_when: false
+      failed_when: repo_traefik_allow_check.rc not in [0, 1]
+
+    - name: Check existing Traefik metrics deny rule
+      ansible.builtin.command:
+        argv: [iptables, -C, DOCKER-USER, -p, tcp, --dport, "{{ repo_metrics_traefik_port }}", -m, comment, --comment, Restrict-Traefik-metrics, -j, DROP]
+      register: repo_traefik_deny_check
+      check_mode: false
+      changed_when: false
+      failed_when: repo_traefik_deny_check.rc not in [0, 1]
+
+    - name: Restrict the published Traefik metrics port to Prometheus
+      ansible.builtin.shell: |
+        set -eu
+        if [ "{{ repo_traefik_deny_check.rc }}" -eq 1 ]; then
+          iptables -I DOCKER-USER 1 -p tcp --dport {{ repo_metrics_traefik_port }} -m comment --comment Restrict-Traefik-metrics -j DROP
+        fi
+        if [ "{{ repo_traefik_allow_check.rc }}" -eq 1 ]; then
+          iptables -I DOCKER-USER 1 -s {{ repo_metrics_scraper_ip }}/32 -p tcp --dport {{ repo_metrics_traefik_port }} -m comment --comment Prometheus-Traefik-metrics-from-monlog -j ACCEPT
+        fi
+      when: repo_traefik_allow_check.rc == 1 or repo_traefik_deny_check.rc == 1
+      register: repo_traefik_firewall_update
+      changed_when: repo_traefik_firewall_update.rc == 0
+
+    - name: Persist Traefik metrics firewall restriction
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      when: repo_traefik_firewall_update is changed
+      changed_when: true
+
+    - name: Add a dedicated Traefik Prometheus entrypoint
+      ansible.builtin.blockinfile:
+        path: /opt/services/traefik/compose.yml
+        marker: "      # {mark} ANSIBLE MANAGED PROMETHEUS METRICS"
+        insertafter: '^      - --entrypoints\.https\.address=:443$'
+        block: |6
+                    - --entrypoints.metrics.address=:{{ repo_metrics_traefik_port }}
+                    - --metrics.prometheus=true
+                    - --metrics.prometheus.entrypoint=metrics
+        validate: "docker compose --env-file /opt/services/traefik/.env -f %s config --quiet"
+
+    - name: Publish Traefik metrics on the repo host address
+      ansible.builtin.blockinfile:
+        path: /opt/services/traefik/compose.yml
+        marker: "      # {mark} ANSIBLE MANAGED PROMETHEUS METRICS PORT"
+        insertafter: '^      - "443:443"$'
+        block: |6
+                    - "{{ ansible_facts.default_ipv4.address }}:{{ repo_metrics_traefik_port }}:{{ repo_metrics_traefik_port }}"
+        validate: "docker compose --env-file /opt/services/traefik/.env -f %s config --quiet"
+
+    - name: Apply Traefik configuration and ensure the metrics entrypoint is running
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d traefik
+        chdir: /opt/services/traefik
+      register: repo_traefik_compose_up
+      changed_when: >-
+        'Recreated' in repo_traefik_compose_up.stdout or
+        'Started' in repo_traefik_compose_up.stdout or
+        'Created' in repo_traefik_compose_up.stdout
+
+    - name: Restrict MinIO root credential file permissions
+      ansible.builtin.file:
+        path: /opt/services/minio/.env
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Create MinIO monitoring key directory
+      ansible.builtin.file:
+        path: "{{ repo_metrics_minio_accesskey_file | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Install MinIO metrics access-key helper
+      ansible.builtin.copy:
+        src: files/ensure_minio_prometheus_key.py
+        dest: /usr/local/sbin/ensure-minio-prometheus-key.py
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create or validate the restricted MinIO Prometheus access key
+      ansible.builtin.command:
+        argv:
+          - python3
+          - /usr/local/sbin/ensure-minio-prometheus-key.py
+          - "{{ repo_metrics_minio_accesskey_file }}"
+      register: minio_prometheus_key_result
+      when: not ansible_check_mode
+      no_log: true
+      changed_when: minio_prometheus_key_result.stdout == "created"
+
+    - name: Remove temporary MinIO client configs containing administrative credentials
+      ansible.builtin.shell: |
+        set -eu
+        removed=0
+        for path in /tmp/mc-prometheus-ansible /tmp/mc-process-check /tmp/mc-root-check /tmp/mc-prometheus-diag; do
+          if [ -e "$path" ]; then rm -rf -- "$path"; removed=1; fi
+        done
+        for path in /tmp/minio-prometheus-policy-ansible.json /tmp/minio-prometheus-diag.json; do
+          if [ -e "$path" ]; then rm -f -- "$path"; removed=1; fi
+        done
+        [ "$removed" -eq 1 ] && echo removed || echo absent
+      args:
+        executable: /bin/bash
+      register: minio_temporary_config_cleanup
+      changed_when: minio_temporary_config_cleanup.stdout == "removed"
+
+- name: Configure repository monitoring in Prometheus and Grafana
+  hosts: monitoring_servers
+  gather_facts: false
+  become: true
+  tags: [repo_monitoring, prometheus, grafana]
+  vars:
+    repo_metrics_traefik_port: "{{ hostvars['repo-srv-1']['repo_metrics_traefik_port'] }}"
+    repo_metrics_minio_endpoint: "{{ hostvars['repo-srv-1']['repo_metrics_minio_endpoint'] }}"
+    repo_metrics_minio_accesskey_file: "{{ hostvars['repo-srv-1']['repo_metrics_minio_accesskey_file'] }}"
+    repo_metrics_nexus_username: "{{ hostvars['repo-srv-1']['repo_metrics_nexus_username'] }}"
+  tasks:
+    - name: Ensure Prometheus service discovery directory exists
+      ansible.builtin.file:
+        path: "{{ monitoring_stack_dir }}/prometheus/file_sd"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check whether MinIO application metrics credentials are provisioned
+      ansible.builtin.stat:
+        path: "{{ repo_metrics_minio_accesskey_file }}"
+      delegate_to: repo-srv-1
+      register: repo_minio_accesskey_stat
+      no_log: true
+
+    - name: Set MinIO application metrics availability
+      ansible.builtin.set_fact:
+        repo_minio_metrics_enabled: "{{ repo_minio_accesskey_stat.stat.exists | default(false) }}"
+
+    - name: Install repository HTTPS probe targets
+      ansible.builtin.template:
+        src: repo-http.json.j2
+        dest: "{{ monitoring_stack_dir }}/prometheus/file_sd/repo-http.json"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload repository monitoring config
+
+    - name: Add a verified registry authentication-challenge probe
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/blackbox/blackbox-exporter.yml"
+        marker: "  # {mark} ANSIBLE MANAGED REPO REGISTRY MODULE"
+        insertafter: EOF
+        block: |2
+            http_registry_auth:
+              prober: http
+              timeout: 10s
+              http:
+                method: GET
+                preferred_ip_protocol: ip4
+                ip_protocol_fallback: false
+                follow_redirects: false
+                valid_status_codes: [200, 401]
+                tls_config: {}
+      notify: Restart Blackbox exporter
+
+    - name: Add repository node, container and HTTP scrape jobs
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        marker: "# {mark} ANSIBLE MANAGED REPO SERVER SCRAPES"
+        insertafter: EOF
+        block: |
+          - job_name: repo-node
+            static_configs:
+              - targets: [repo.our-world.ir:9100]
+                labels:
+                  server: repo-srv-1
+                  service: host
+          - job_name: repo-cadvisor
+            static_configs:
+              - targets: [repo.our-world.ir:8080]
+                labels:
+                  server: repo-srv-1
+                  service: containers
+          - job_name: repo-traefik
+            static_configs:
+              - targets: [repo.our-world.ir:{{ repo_metrics_traefik_port }}]
+                labels:
+                  server: repo-srv-1
+                  service: traefik
+          {% if repo_metrics_nexus_username | length > 0 %}
+          - job_name: repo-nexus
+            scheme: https
+            metrics_path: /service/rest/metrics/prometheus
+            basic_auth:
+              username: {{ repo_metrics_nexus_username }}
+              password_file: /run/secrets/nexus_prometheus_password
+            static_configs:
+              - targets: [repo.our-world.ir]
+                labels:
+                  server: repo-srv-1
+                  service: nexus
+          {% endif %}
+          {% if repo_minio_metrics_enabled | bool %}
+          - job_name: repo-minio-cluster
+            scheme: https
+            metrics_path: /minio/v2/metrics/cluster
+            bearer_token_file: /etc/prometheus/secrets/repo-minio-prometheus.token
+            static_configs:
+              - targets: [{{ repo_metrics_minio_endpoint }}]
+                labels:
+                  server: repo-srv-1
+                  service: minio
+                  metric_group: cluster
+          - job_name: repo-minio-node
+            scheme: https
+            metrics_path: /minio/v2/metrics/node
+            bearer_token_file: /etc/prometheus/secrets/repo-minio-prometheus.token
+            static_configs:
+              - targets: [{{ repo_metrics_minio_endpoint }}]
+                labels:
+                  server: repo-srv-1
+                  service: minio
+                  metric_group: node
+          - job_name: repo-minio-bucket
+            scheme: https
+            metrics_path: /minio/v2/metrics/bucket
+            bearer_token_file: /etc/prometheus/secrets/repo-minio-prometheus.token
+            static_configs:
+              - targets: [{{ repo_metrics_minio_endpoint }}]
+                labels:
+                  server: repo-srv-1
+                  service: minio
+                  metric_group: bucket
+          - job_name: repo-minio-resource
+            scheme: https
+            metrics_path: /minio/v2/metrics/resource
+            bearer_token_file: /etc/prometheus/secrets/repo-minio-prometheus.token
+            static_configs:
+              - targets: [{{ repo_metrics_minio_endpoint }}]
+                labels:
+                  server: repo-srv-1
+                  service: minio
+                  metric_group: resource
+          {% endif %}
+          - job_name: repo-http
+            scrape_interval: 30s
+            scrape_timeout: 15s
+            metrics_path: /probe
+            file_sd_configs:
+              - files: [/etc/prometheus/file_sd/repo-http.json]
+            relabel_configs:
+              - source_labels: [blackbox_module]
+                target_label: __param_module
+              - source_labels: [__address__]
+                target_label: __param_target
+              - target_label: __address__
+                replacement: blackbox-exporter:9115
+      notify: Reload repository monitoring config
+
+    - name: Create Prometheus secrets directory
+      ansible.builtin.file:
+        path: "{{ monitoring_stack_dir }}/prometheus/secrets"
+        state: directory
+        owner: root
+        group: "65534"
+        mode: "0750"
+      when: repo_minio_metrics_enabled | bool
+
+    - name: Install MinIO Prometheus token generator
+      ansible.builtin.copy:
+        src: files/generate_minio_prometheus_token.py
+        dest: /usr/local/sbin/generate-minio-prometheus-token.py
+        owner: root
+        group: root
+        mode: "0700"
+      delegate_to: repo-srv-1
+      when: repo_minio_metrics_enabled | bool
+
+    - name: Generate MinIO Prometheus bearer token from the restricted access key
+      ansible.builtin.command:
+        cmd: python3 /usr/local/sbin/generate-minio-prometheus-token.py
+      delegate_to: repo-srv-1
+      when: not ansible_check_mode and repo_minio_metrics_enabled | bool
+      register: repo_minio_bearer_token
+      no_log: true
+      changed_when: false
+
+    - name: Install MinIO bearer token as a protected Prometheus secret file
+      ansible.builtin.copy:
+        content: "{{ repo_minio_bearer_token.stdout | trim }}\n"
+        dest: "{{ monitoring_stack_dir }}/prometheus/secrets/repo-minio-prometheus.token"
+        owner: root
+        group: "65534"
+        mode: "0640"
+      when: not ansible_check_mode and repo_minio_metrics_enabled | bool
+      no_log: true
+      notify: Reload repository monitoring config
+
+    - name: Remove stale MinIO token outside the Prometheus config mount
+      ansible.builtin.file:
+        path: "{{ monitoring_stack_dir }}/secrets/repo-minio-prometheus.token"
+        state: absent
+      when: repo_minio_metrics_enabled | bool
+
+    - name: Install the protected Nexus Prometheus password from Ansible secrets
+      ansible.builtin.copy:
+        content: "{{ secret_nexus_prometheus_password }}"
+        dest: "{{ monitoring_stack_dir }}/secrets/nexus_prometheus_password"
+        owner: root
+        group: "65534"
+        mode: "0640"
+      when: repo_metrics_nexus_username | length > 0
+      no_log: true
+
+    - name: Check whether Prometheus can read the mounted Nexus password
+      ansible.builtin.command:
+        cmd: docker exec prometheus sh -c 'test -r /run/secrets/nexus_prometheus_password'
+      register: repo_nexus_secret_read_check
+      changed_when: false
+      failed_when: false
+      when: repo_metrics_nexus_username | length > 0
+
+    - name: Recreate Prometheus when its Nexus password bind mount is stale
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env up -d --force-recreate prometheus
+        chdir: "{{ monitoring_stack_dir }}"
+      register: repo_nexus_prometheus_recreate
+      changed_when: true
+      when:
+        - repo_metrics_nexus_username | length > 0
+        - repo_nexus_secret_read_check.rc != 0
+
+    - name: Verify that Prometheus can read the Nexus password
+      ansible.builtin.command:
+        cmd: docker exec prometheus sh -c 'test -r /run/secrets/nexus_prometheus_password'
+      register: repo_nexus_secret_readable
+      changed_when: false
+      retries: 12
+      delay: 5
+      until: repo_nexus_secret_readable.rc == 0
+      when: repo_metrics_nexus_username | length > 0
+
+    - name: Restrict the Nexus metrics password to the Prometheus container identity
+      ansible.builtin.file:
+        path: "{{ monitoring_stack_dir }}/secrets/nexus_prometheus_password"
+        owner: root
+        group: "{{ '65534' if repo_metrics_nexus_username | length > 0 else 'root' }}"
+        mode: "{{ '0640' if repo_metrics_nexus_username | length > 0 else '0600' }}"
+      no_log: true
+
+    - name: Validate Prometheus configuration
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+      when: not ansible_check_mode
+      changed_when: false
+
+    - name: Install repository server alert rules
+      ansible.builtin.copy:
+        src: files/repo-server.rules
+        dest: "{{ monitoring_stack_dir }}/prometheus/alerts/repo-server.rules"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Reload repository monitoring config
+
+    - name: Install repository server Grafana dashboard
+      ansible.builtin.copy:
+        src: files/RepoServerOverview.json
+        dest: "{{ monitoring_stack_dir }}/grafana/dashboards-generated/RepoServerOverview.json"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Validate repository alert rules
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check rules /etc/prometheus/alerts/repo-server.rules
+      when: not ansible_check_mode
+      changed_when: false
+
+    - name: Validate Blackbox exporter configuration
+      ansible.builtin.command:
+        cmd: docker exec blackbox-exporter /bin/blackbox_exporter --config.file=/etc/blackboxexporter/blackbox-exporter.yml --config.check
+      when: not ansible_check_mode
+      changed_when: false
+
+    - name: Apply monitoring configuration before live checks
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for the repository exporters to become scrapeable
+      ansible.builtin.command:
+        cmd: "docker exec prometheus promtool query instant http://127.0.0.1:9090 'up{job=\"{{ item }}\"}'"
+      loop:
+        - repo-node
+        - repo-cadvisor
+        - repo-traefik
+      when: not ansible_check_mode
+      register: repo_exporter_queries
+      changed_when: false
+      until: "' 1' in repo_exporter_queries.stdout"
+      retries: 12
+      delay: 10
+
+    - name: Query repository HTTP probe status
+      ansible.builtin.command:
+        cmd: "docker exec prometheus promtool query instant http://127.0.0.1:9090 'probe_success{job=\"repo-http\",service=\"{{ item }}\"}'"
+      loop: [nexus, docker-registry, minio]
+      when: not ansible_check_mode
+      register: repo_http_probe_query
+      changed_when: false
+      until: "' 1' in repo_http_probe_query.stdout"
+      retries: 12
+      delay: 10
+
+    - name: Wait for the authenticated Nexus metrics scrape
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool query instant http://127.0.0.1:9090 'up{job="repo-nexus"}'
+      register: repo_nexus_metrics_query
+      changed_when: false
+      retries: 12
+      delay: 10
+      until: "' 1' in repo_nexus_metrics_query.stdout"
+      when:
+        - not ansible_check_mode
+        - repo_metrics_nexus_username | length > 0
+
+  handlers:
+    - name: Reload Prometheus
+      ansible.builtin.command:
+        cmd: docker kill --signal=HUP prometheus
+      changed_when: true
+      listen: Reload repository monitoring config
+
+    - name: Restart Blackbox exporter
+      ansible.builtin.command:
+        cmd: docker compose --env-file .env restart blackbox-exporter
+        chdir: "{{ monitoring_stack_dir }}"
+      changed_when: true

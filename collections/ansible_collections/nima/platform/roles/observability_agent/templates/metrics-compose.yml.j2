@@ -1,0 +1,55 @@
+name: host-monitoring
+
+services:
+  node-exporter:
+    image: {{ observability_agent_hub_registry }}/prom/node-exporter:{{ observability_agent_node_exporter_version }}
+    container_name: node-exporter-{{ inventory_hostname }}
+    hostname: node-exporter-{{ inventory_hostname }}
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --web.listen-address={{ observability_agent_metrics_bind_address }}:9100
+      - --collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc|host/var/lib/docker/containers|host/var/lib/docker/overlay2|host/run/docker/netns)($$|/)
+    volumes:
+      - /:/host:ro,rslave
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  cadvisor:
+    image: {{ observability_agent_cadvisor_image }}:{{ observability_agent_cadvisor_version }}
+    container_name: cadvisor-{{ inventory_hostname }}
+    hostname: cadvisor-{{ inventory_hostname }}
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    privileged: true
+    cgroup: host
+    command:
+      - --listen_ip={{ observability_agent_metrics_bind_address }}
+      - --port=8080
+      - --disable_metrics=disk,udp,percpu
+    environment:
+      CADVISOR_HEALTHCHECK_URL: http://{{ observability_agent_metrics_bind_address }}:8080/healthz
+    devices:
+      - /dev/kmsg:/dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:rw
+      - /sys:/sys:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

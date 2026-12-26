@@ -1,3 +1,8 @@
 ---
 # Optional static host mappings rendered into /etc/hosts.
 linux_baseline_hosts_entries: []
+
+# Use the host's gathered distribution fact by default. Environment inventories
+# may override these only when the mirror intentionally uses a different suite.
+linux_baseline_debian_release: "{{ ansible_facts.distribution_release | default('stable') }}"
+linux_baseline_ubuntu_release: "{{ ansible_facts.distribution_release | default('stable') }}"

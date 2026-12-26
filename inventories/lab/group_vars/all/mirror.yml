@@ -2,9 +2,6 @@
 
 linux_baseline_manage_apt_mirror: true
 linux_baseline_mirror_domain_name: repo.our-world.ir
-linux_baseline_debian_release: "{{ ansible_distribution_release | default('stable') }}"
-linux_baseline_ubuntu_release: "{{ ansible_distribution_ubuntu_release | default('stable') }}"
-ansible_distribution_ubuntu_release: "resolute"
 
 # The current lab mirror is configured as trusted/insecure. Replace this with a signed repo when possible.
 linux_baseline_allow_insecure_apt_mirror: true

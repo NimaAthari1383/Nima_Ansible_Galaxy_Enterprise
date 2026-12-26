@@ -1,11 +1,9 @@
 {
   "log-driver": "json-file",
   "log-opts": {
-    "max-file": "{{ docker_engine_log_max_file }}",
-    "max-size": "{{ docker_engine_log_max_size }}"
-  }
-  {% if docker_engine_registry_mirror | length > 0 %},
-    "registry-mirrors": ["{{ docker_engine_registry_mirror }}"],
-  {% endif %}
-  "insecure-registries": ["registry.nima.local","hub.nima.local","repo.nima.local","reg.nima.local"]
+    "max-file": {{ docker_engine_log_max_file | string | to_json }},
+    "max-size": {{ docker_engine_log_max_size | string | to_json }}
+  }{% if docker_engine_registry_mirror | default('') | length > 0 %},
+  "registry-mirrors": [{{ docker_engine_registry_mirror | to_json }}]{% endif %}{% if docker_engine_insecure_registries | default([]) | length > 0 %},
+  "insecure-registries": {{ docker_engine_insecure_registries | to_json }}{% endif %}
 }

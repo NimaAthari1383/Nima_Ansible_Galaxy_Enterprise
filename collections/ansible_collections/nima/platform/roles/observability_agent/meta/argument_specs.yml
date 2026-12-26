@@ -3,7 +3,7 @@ argument_specs:
   main:
     short_description: Configure supported observability clients.
     options:
-      observability_agent_method: {type: str, choices: [disabled, prom, elk], default: disabled}
+      observability_agent_method: {type: str, choices: [disabled, metrics, prom, elk], default: disabled}
       observability_agent_base_dir: {type: str, default: /opt/services}
       observability_agent_monlog_dir: {type: str}
       observability_agent_owner: {type: str, default: root}
@@ -17,3 +17,8 @@ argument_specs:
       observability_agent_loki_password: {type: str, no_log: true}
       observability_agent_registry: {type: str}
       observability_agent_hub_registry: {type: str}
+      observability_agent_metrics_bind_address: {type: str}
+      observability_agent_metrics_dir: {type: str}
+      observability_agent_node_exporter_version: {type: str}
+      observability_agent_cadvisor_image: {type: str}
+      observability_agent_cadvisor_version: {type: str}

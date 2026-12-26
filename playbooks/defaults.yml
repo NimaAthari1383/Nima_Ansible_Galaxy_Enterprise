@@ -1,4 +1,7 @@
 ---
+- name: Import `Nima User Home` Playbook
+  ansible.builtin.import_playbook: nima_user_home.yml
+
 - name: Import `Bootstrap` Playbook
   ansible.builtin.import_playbook: bootstrap.yml
 

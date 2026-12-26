@@ -1,0 +1,52 @@
+---
+- name: nima Home Path Directory
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Inspect existing nima home path
+      ansible.builtin.stat:
+        path: /home/nima
+        follow: false
+      register: nima_home_path
+
+    - name: Inspect previous backup path
+      ansible.builtin.stat:
+        path: /home/nima.invalid-backup
+        follow: false
+      register: nima_home_backup
+
+    - name: Refuse ambiguous existing backup state
+      ansible.builtin.assert:
+        that:
+          - not (nima_home_path.stat.exists | default(false) and not (nima_home_path.stat.isdir | default(false)) and nima_home_backup.stat.exists)
+        fail_msg: >-
+          Both /home/nima and /home/nima.invalid-backup exist. Refusing to overwrite either path.
+
+    - name: Preserve invalid nima home file
+      ansible.builtin.command:
+        argv:
+          - mv
+          - /home/nima
+          - /home/nima.invalid-backup
+      when:
+        - nima_home_path.stat.exists | default(false)
+        - not (nima_home_path.stat.isdir | default(false))
+        - not nima_home_backup.stat.exists
+      changed_when: true
+
+    - name: Ensure nima user and home directory exist
+      ansible.builtin.user:
+        name: nima
+        home: /home/nima
+        shell: /bin/bash
+        create_home: true
+        state: present
+
+    - name: Ensure nima home ownership and permissions
+      ansible.builtin.file:
+        path: /home/nima
+        state: directory
+        owner: nima
+        group: nima
+        mode: '0750'

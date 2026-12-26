@@ -1,0 +1,194 @@
+---
+- name: Deploy source-restricted host and container exporters on GitLab
+  hosts: gitlab_metrics_clients
+  gather_facts: true
+  become: true
+  pre_tasks:
+    - name: Check existing Prometheus firewall rules
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -C
+          - CHECK_INPUT
+          - -s
+          - "{{ gitlab_metrics_scraper_ip }}/32"
+          - -p
+          - tcp
+          - --dport
+          - "{{ item }}"
+          - -m
+          - comment
+          - --comment
+          - Prometheus-GitLab-metrics
+          - -j
+          - ACCEPT
+      loop:
+        - "{{ gitlab_metrics_node_port }}"
+        - "{{ gitlab_metrics_cadvisor_port }}"
+      register: gitlab_metrics_firewall_checks
+      check_mode: false
+      changed_when: false
+      failed_when: gitlab_metrics_firewall_checks.rc not in [0, 1]
+
+    - name: Allow only Prometheus to scrape GitLab exporters
+      ansible.builtin.command:
+        argv:
+          - iptables
+          - -I
+          - CHECK_INPUT
+          - "1"
+          - -s
+          - "{{ gitlab_metrics_scraper_ip }}/32"
+          - -p
+          - tcp
+          - --dport
+          - "{{ item.item }}"
+          - -m
+          - comment
+          - --comment
+          - Prometheus-GitLab-metrics
+          - -j
+          - ACCEPT
+      loop: "{{ gitlab_metrics_firewall_checks.results }}"
+      when: item.rc == 1
+      register: gitlab_metrics_firewall_updates
+      changed_when: gitlab_metrics_firewall_updates.rc == 0
+
+    - name: Persist GitLab exporter firewall rules
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      when: >-
+        (gitlab_metrics_firewall_checks.results | selectattr('rc', 'equalto', 1) | list | length) > 0
+      changed_when: true
+
+  roles:
+    - role: nima.platform.observability_agent
+      tags: [observability, metrics]
+
+- name: Add GitLab host and service monitoring to Prometheus and Grafana
+  hosts: monitoring_servers
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create GitLab HTTP probe targets
+      ansible.builtin.copy:
+        dest: "{{ monitoring_stack_dir }}/prometheus/file_sd/gitlab-http.json"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [
+            {
+              "targets": ["{{ hostvars['git-srv-1'].gitlab_metrics_web_url }}"],
+              "labels": {"server": "git-srv-1", "endpoint": "web-login", "service": "gitlab-web", "display_name": "GitLab sign-in", "blackbox_module": "http_website"}
+            },
+            {
+              "targets": ["{{ hostvars['git-srv-1'].gitlab_metrics_registry_url }}"],
+              "labels": {"server": "git-srv-1", "endpoint": "container-registry", "service": "gitlab-registry", "display_name": "GitLab Container Registry V2", "blackbox_module": "http_registry_auth"}
+            }
+          ]
+
+    - name: Create GitLab SSH probe target
+      ansible.builtin.copy:
+        dest: "{{ monitoring_stack_dir }}/prometheus/file_sd/gitlab-tcp.json"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [{"targets": ["{{ hostvars['git-srv-1'].gitlab_metrics_ssh_target }}"], "labels": {"server": "git-srv-1", "endpoint": "ssh", "service": "git-ssh", "display_name": "GitLab SSH"}}]
+
+    - name: Add GitLab Prometheus scrape jobs
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        marker: "# {mark} ANSIBLE MANAGED GITLAB SCRAPES"
+        insertafter: EOF
+        block: |
+          - job_name: gitlab-node
+            static_configs:
+              - targets: [git.our-world.ir:9100]
+                labels:
+                  server: git-srv-1
+                  service: host
+          - job_name: gitlab-cadvisor
+            static_configs:
+              - targets: [git.our-world.ir:8080]
+                labels:
+                  server: git-srv-1
+                  service: containers
+          - job_name: gitlab-http
+            scrape_interval: 30s
+            metrics_path: /probe
+            file_sd_configs:
+              - files: [/etc/prometheus/file_sd/gitlab-http.json]
+            relabel_configs:
+              - source_labels: [blackbox_module]
+                target_label: __param_module
+              - source_labels: [__address__]
+                target_label: __param_target
+              - target_label: __address__
+                replacement: blackbox-exporter:9115
+          - job_name: gitlab-tcp
+            scrape_interval: 30s
+            scrape_timeout: 10s
+            metrics_path: /probe
+            params:
+              module: [tcp_connect]
+            file_sd_configs:
+              - files: [/etc/prometheus/file_sd/gitlab-tcp.json]
+            relabel_configs:
+              - source_labels: [__address__]
+                target_label: __param_target
+              - target_label: __address__
+                replacement: blackbox-exporter:9115
+
+    - name: Install GitLab server alerts
+      ansible.builtin.copy:
+        src: files/gitlab-server.rules
+        dest: "{{ monitoring_stack_dir }}/prometheus/alerts/gitlab-server.rules"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install GitLab server Grafana dashboard
+      ansible.builtin.copy:
+        src: files/GitLabServerOverview.json
+        dest: "{{ monitoring_stack_dir }}/grafana/dashboards-generated/GitLabServerOverview.json"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Validate GitLab monitoring configuration
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+      changed_when: false
+
+    - name: Validate GitLab alert rules
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check rules /etc/prometheus/alerts/gitlab-server.rules
+      changed_when: false
+
+    - name: Validate GitLab dashboard JSON
+      ansible.builtin.command:
+        cmd: python3 -m json.tool "{{ monitoring_stack_dir }}/grafana/dashboards-generated/GitLabServerOverview.json"
+      changed_when: false
+
+    - name: Reload Prometheus configuration
+      ansible.builtin.command:
+        cmd: docker kill --signal=HUP prometheus
+      changed_when: true
+
+    - name: Wait for GitLab scrape targets to appear
+      ansible.builtin.command:
+        cmd: >-
+          docker exec prometheus promtool query instant
+          http://127.0.0.1:9090 'up{job="{{ item }}"}'
+      loop:
+        - gitlab-node
+        - gitlab-cadvisor
+        - gitlab-http
+        - gitlab-tcp
+      register: gitlab_scrape_checks
+      until: gitlab_scrape_checks.rc == 0 and 'up{' in gitlab_scrape_checks.stdout
+      retries: 8
+      delay: 5
+      changed_when: false

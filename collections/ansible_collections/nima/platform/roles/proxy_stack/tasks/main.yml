@@ -1,0 +1,96 @@
+---
+- name: Validate firewall safety inputs
+  ansible.builtin.assert:
+    that:
+      - not proxy_stack_manage_firewall | bool or proxy_stack_admin_cidrs | length > 0
+      - not proxy_stack_manage_firewall | bool or proxy_stack_http_proxy_client_cidrs | length > 0
+    fail_msg: >-
+      Firewall changes require explicit admin and HTTP proxy client CIDRs.
+      Add them to production group_vars before using -e proxy_stack_manage_firewall=true.
+
+- name: Verify required services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+  register: proxy_stack_service_status
+  loop: "{{ proxy_stack_required_services }}"
+  when: proxy_stack_verify_services | bool
+
+- name: Assert required services are active
+  ansible.builtin.assert:
+    that: item.status.ActiveState == 'active'
+    fail_msg: "Required service {{ item.item }} is not active."
+  loop: "{{ proxy_stack_service_status.results | default([]) }}"
+  when: proxy_stack_verify_services | bool
+
+- name: Check required ports are listening
+  ansible.builtin.shell: "ss -H -ltn | awk '{print $4}' | grep -Eq '(^|:){{ item.port }}$'"
+  args:
+    executable: /bin/bash
+  changed_when: false
+  loop: "{{ proxy_stack_ports }}"
+
+- name: Install firewall persistence packages
+  ansible.builtin.apt:
+    name:
+      - iptables
+      - iptables-persistent
+    state: present
+    update_cache: false
+  when: proxy_stack_manage_firewall | bool
+
+- name: Allow loopback and established traffic
+  ansible.builtin.iptables:
+    chain: CHECK_INPUT
+    in_interface: lo
+    jump: ACCEPT
+    comment: Nima VPN allow loopback
+  when: proxy_stack_manage_firewall | bool
+
+- name: Allow established and related traffic
+  ansible.builtin.iptables:
+    chain: CHECK_INPUT
+    ctstate: ESTABLISHED,RELATED
+    jump: ACCEPT
+    comment: Nima VPN allow established
+  when: proxy_stack_manage_firewall | bool
+
+- name: Allow SSH from management CIDRs
+  ansible.builtin.iptables:
+    chain: CHECK_INPUT
+    source: "{{ item }}"
+    protocol: tcp
+    destination_port: '8090'
+    jump: ACCEPT
+    comment: Nima VPN SSH management
+  loop: "{{ proxy_stack_admin_cidrs }}"
+  when: proxy_stack_manage_firewall | bool
+
+- name: Allow proxy service ports from explicit client CIDRs
+  ansible.builtin.iptables:
+    chain: CHECK_INPUT
+    source: "{{ item.1 }}"
+    protocol: tcp
+    destination_port: "{{ item.0.port }}"
+    jump: ACCEPT
+    comment: "Nima VPN {{ item.0.name }}"
+  loop: "{{ proxy_stack_ports | product(proxy_stack_http_proxy_client_cidrs) | list }}"
+  when:
+    - proxy_stack_manage_firewall | bool
+    - item.0.name in ['http_proxy', 'socks5']
+
+- name: Allow public Telegram WhatsApp and VPN endpoints
+  ansible.builtin.iptables:
+    chain: CHECK_INPUT
+    protocol: tcp
+    destination_port: "{{ item.port }}"
+    jump: ACCEPT
+    comment: "Nima VPN public {{ item.name }}"
+  loop: "{{ proxy_stack_ports }}"
+  when:
+    - proxy_stack_manage_firewall | bool
+    - item.name in ['openvpn', 'xray_reality', 'mtproto', 'whatsapp_proxy']
+
+- name: Persist firewall rules
+  ansible.builtin.command: netfilter-persistent save
+  changed_when: true
+  when: proxy_stack_manage_firewall | bool

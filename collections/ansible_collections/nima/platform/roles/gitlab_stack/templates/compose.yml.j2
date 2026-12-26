@@ -1,0 +1,76 @@
+services:
+  gitlab:
+    image: {{ gitlab_image | to_json }}
+    container_name: gitlab
+    hostname: {{ gitlab_domain | to_json }}
+    restart: always
+    shm_size: "256m"
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |-
+        external_url '{{ gitlab_external_url }}'
+        letsencrypt['enable'] = true
+        nginx['client_max_body_size'] = '10240m'
+        gitlab_rails['initial_root_password'] = {{ gitlab_root_password | to_json }}
+        gitlab_rails['display_initial_root_password'] = false
+        gitlab_rails['store_initial_root_password'] = false
+        gitlab_rails['gitlab_shell_ssh_port'] = {{ gitlab_ssh_port }}
+        gitlab_rails['rack_attack_git_basic_auth'] = { 'enabled' => true, 'ip_whitelist' => ['127.0.0.1'], 'maxretry' => 10, 'findtime' => 60, 'bantime' => 3600 }
+        prometheus['enable'] = false
+        alertmanager['enable'] = false
+        pgbouncer_exporter['enable'] = false
+        puma['exporter_enabled'] = false
+        gitlab_exporter['enable'] = false
+        node_exporter['enable'] = false
+        sidekiq['metrics_enabled'] = false
+        redis_exporter['enable'] = false
+        postgres_exporter['enable'] = false
+        gitlab_rails['manage_backup_path'] = true
+        gitlab_rails['backup_path'] = '/var/opt/gitlab/backups'
+        gitlab_rails['backup_archive_permissions'] = 0600
+        gitlab_rails['backup_keep_time'] = {{ gitlab_backup_keep_time }}
+{% if gitlab_backup_remote_enabled | bool %}
+        gitlab_rails['backup_upload_connection'] = { 'provider' => 'AWS', 'region' => 'us-east-1', 'aws_access_key_id' => {{ gitlab_minio_access_key | to_json }}, 'aws_secret_access_key' => {{ gitlab_minio_secret_key | to_json }}, 'endpoint' => {{ gitlab_minio_endpoint | to_json }}, 'path_style' => true, 'aws_signature_version' => 4, 'enable_signature_v4_streaming' => false }
+        gitlab_rails['backup_upload_remote_directory'] = {{ gitlab_minio_backup_bucket | to_json }}
+{% endif %}
+{% if gitlab_smtp_enabled | bool %}
+        gitlab_rails['smtp_enable'] = true
+        gitlab_rails['smtp_address'] = {{ gitlab_smtp_address | to_json }}
+        gitlab_rails['smtp_port'] = {{ gitlab_smtp_port }}
+        gitlab_rails['smtp_authentication'] = 'plain'
+        gitlab_rails['smtp_enable_starttls_auto'] = true
+        gitlab_rails['smtp_user_name'] = {{ gitlab_smtp_user | to_json }}
+        gitlab_rails['smtp_password'] = {{ gitlab_smtp_password | to_json }}
+        gitlab_rails['smtp_domain'] = {{ gitlab_smtp_domain | to_json }}
+        gitlab_rails['gitlab_email_from'] = {{ gitlab_smtp_user | to_json }}
+{% endif %}
+{% if gitlab_registry_enabled | bool %}
+        registry_external_url '{{ gitlab_registry_external_url }}'
+        registry_nginx['listen_port'] = {{ gitlab_registry_port }}
+        gitlab_rails['registry_enabled'] = true
+        gitlab_rails['registry_host'] = {{ gitlab_registry_domain | to_json }}
+        gitlab_rails['registry_port'] = {{ gitlab_registry_port }}
+        gitlab_rails['registry_api_url'] = 'http://127.0.0.1:5000'
+        registry['enable'] = true
+        registry['registry_http_addr'] = '127.0.0.1:5000'
+{% if gitlab_registry_storage_s3_enabled | bool %}
+        registry['storage'] = { 's3' => { 'accesskey' => {{ gitlab_minio_access_key | to_json }}, 'secretkey' => {{ gitlab_minio_secret_key | to_json }}, 'bucket' => {{ gitlab_registry_minio_bucket | to_json }}, 'region' => 'us-east-1', 'regionendpoint' => {{ gitlab_minio_endpoint | to_json }} } }
+{% endif %}
+{% endif %}
+    volumes:
+      - gitlab_config:/etc/gitlab
+      - gitlab_logs:/var/log/gitlab
+      - gitlab_data:/var/opt/gitlab
+      - gitlab_backups:/var/opt/gitlab/backups
+    ports:
+      - "80:80"
+      - "443:443"
+      - "{{ gitlab_ssh_port }}:22"
+{% if gitlab_registry_enabled | bool %}
+      - "{{ gitlab_registry_port }}:{{ gitlab_registry_port }}"
+{% endif %}
+
+volumes:
+  gitlab_config:
+  gitlab_logs:
+  gitlab_data:
+  gitlab_backups:
