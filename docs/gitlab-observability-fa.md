@@ -6,8 +6,8 @@ Playbook `playbooks/gitlab_server_monitoring.yml` برای `git-srv-1` موار�
 
 - متریک‌های host با node-exporter: CPU، حافظه، filesystem، I/O و شبکه.
 - متریک‌های کانتینر GitLab با cAdvisor: CPU و حافظهٔ کانتینر.
-- probe برای صفحهٔ ورود GitLab روی HTTPS، registry V2 روی پورت 5050 و SSH روی پورت 2222.
-- هشدار برای قطع scrape، در دسترس نبودن web/registry/SSH، کم‌شدن فضای `/` و restart کانتینر GitLab.
+- probe برای صفحهٔ ورود GitLab روی HTTPS، registry V2 روی پورت 5050 و SSH روی پورت 2222؛ زمان پاسخ و تاریخ/روزهای باقی‌ماندهٔ گواهی TLS هم ثبت می‌شود.
+- هشدار برای قطع scrape، در دسترس نبودن web/registry/SSH، کم‌شدن فضای `/`، نزدیک‌شدن انقضای TLS و restart کانتینر GitLab.
 - داشبورد `git.our-world.ir — GitLab Server Monitoring` در Grafana.
 
 پورت‌های 9100 و 8080 فقط برای IP پرومتئوس (`185.18.214.104/32`) در firewall باز می‌شوند. پورت‌های عمومی GitLab تغییری نمی‌کنند.

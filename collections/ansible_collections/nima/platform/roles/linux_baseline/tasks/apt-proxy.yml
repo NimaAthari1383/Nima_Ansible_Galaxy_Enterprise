@@ -4,7 +4,7 @@
   ansible.builtin.file:
     state: absent
     path: /etc/apt/apt.conf.d/01proxy
-  when: apt_proxy | bool
+  when: not (linux_baseline_manage_apt_proxy | bool) or not (apt_proxy | bool)
   tags: apt_proxy-config
 
 - name: Set `Nima Apt Proxy`
@@ -14,7 +14,9 @@
     mode: '0600'
     owner: root
     group: root
-  when: apt_proxy | bool
+  when:
+    - linux_baseline_manage_apt_proxy | bool
+    - apt_proxy | bool
   no_log: true
   tags: apt_proxy-config
 

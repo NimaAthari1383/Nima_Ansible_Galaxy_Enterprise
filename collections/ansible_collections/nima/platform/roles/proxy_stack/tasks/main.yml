@@ -8,6 +8,363 @@
       Firewall changes require explicit admin and HTTP proxy client CIDRs.
       Add them to production group_vars before using -e proxy_stack_manage_firewall=true.
 
+- name: Configure fast DNS servers for proxy host
+  ansible.builtin.copy:
+    dest: /etc/resolv.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # Managed by Ansible proxy_stack
+      {% for nameserver in linux_baseline_nameservers %}
+      nameserver {{ nameserver }}
+      {% endfor %}
+  notify: Restart systemd-resolved
+
+- name: Ensure systemd-resolved is enabled and running
+  ansible.builtin.systemd:
+    name: systemd-resolved.service
+    enabled: true
+    state: started
+  when: ansible_facts.service_mgr == 'systemd'
+
+- name: Check existing Docker installation
+  ansible.builtin.stat:
+    path: /usr/bin/docker
+  register: proxy_stack_docker_binary
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Install Docker for WhatsApp Proxy
+  ansible.builtin.apt:
+    name: docker.io
+    state: present
+    update_cache: false
+  when:
+    - proxy_stack_manage_whatsapp | bool
+    - not proxy_stack_docker_binary.stat.exists
+
+- name: Enable Docker
+  ansible.builtin.systemd:
+    name: docker.service
+    enabled: true
+    state: started
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Pull WhatsApp Proxy image
+  ansible.builtin.command: docker pull facebook/whatsapp_proxy:latest
+  changed_when: false
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Remove old WhatsApp Proxy container
+  ansible.builtin.command: docker rm -f whatsapp_proxy
+  register: proxy_stack_whatsapp_remove
+  failed_when: false
+  changed_when: proxy_stack_whatsapp_remove.rc == 0
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Run WhatsApp Proxy
+  ansible.builtin.command: >-
+    docker run -d --name whatsapp_proxy --restart unless-stopped
+    -p {{ proxy_stack_whatsapp_port }}:443 -p 5222:5222 -p 587:587 -p 7777:7777 -p 8199:8199
+    facebook/whatsapp_proxy:latest
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Show WhatsApp Proxy client settings
+  ansible.builtin.debug:
+    msg:
+      - 'WhatsApp proxy host: open.our-world.ir'
+      - 'WhatsApp proxy port: {{ proxy_stack_whatsapp_port }}'
+      - 'WhatsApp media port: 587'
+      - 'No username or password is required.'
+  when: proxy_stack_manage_whatsapp | bool
+
+- name: Install MTProxy build dependencies
+  ansible.builtin.apt:
+    name:
+      - git
+      - build-essential
+      - libssl-dev
+      - zlib1g-dev
+    state: present
+    update_cache: false
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Check MTProxy binary
+  ansible.builtin.stat:
+    path: "{{ proxy_stack_mtproxy_dir }}/objs/bin/mtproto-proxy"
+  register: proxy_stack_mtproxy_binary
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Clone MTProxy source
+  ansible.builtin.git:
+    repo: https://github.com/TelegramMessenger/MTProxy.git
+    dest: "{{ proxy_stack_mtproxy_dir }}"
+    depth: 1
+    version: master
+  when:
+    - proxy_stack_manage_mtproxy | bool
+    - not proxy_stack_mtproxy_binary.stat.exists
+
+- name: Build MTProxy
+  ansible.builtin.command: make
+  args:
+    chdir: "{{ proxy_stack_mtproxy_dir }}"
+  when:
+    - proxy_stack_manage_mtproxy | bool
+    - not proxy_stack_mtproxy_binary.stat.exists
+
+- name: Download MTProxy configuration files
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    dest: "{{ proxy_stack_mtproxy_dir }}/objs/bin/{{ item.dest }}"
+    mode: '0644'
+  loop:
+    - { url: 'https://core.telegram.org/getProxySecret', dest: 'proxy-secret' }
+    - { url: 'https://core.telegram.org/getProxyConfig', dest: 'proxy-multi.conf' }
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Create MTProxy configuration directory
+  ansible.builtin.file:
+    path: /etc/mtproxy
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Check existing MTProxy secret
+  ansible.builtin.stat:
+    path: "{{ proxy_stack_mtproxy_secret_file }}"
+  register: proxy_stack_mtproxy_secret_stat
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Generate MTProxy secret
+  ansible.builtin.command: openssl rand -hex 16
+  register: proxy_stack_mtproxy_secret_generated
+  changed_when: true
+  no_log: true
+  when:
+    - proxy_stack_manage_mtproxy | bool
+    - not proxy_stack_mtproxy_secret_stat.stat.exists
+
+- name: Store MTProxy secret
+  ansible.builtin.copy:
+    content: "{{ proxy_stack_mtproxy_secret_generated.stdout }}\n"
+    dest: "{{ proxy_stack_mtproxy_secret_file }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when:
+    - proxy_stack_manage_mtproxy | bool
+    - not proxy_stack_mtproxy_secret_stat.stat.exists
+
+- name: Read MTProxy secret
+  ansible.builtin.slurp:
+    src: "{{ proxy_stack_mtproxy_secret_file }}"
+  register: proxy_stack_mtproxy_secret_file_data
+  no_log: true
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Install MTProxy systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mtproxy.service
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Telegram MTProto Proxy
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User=nobody
+      WorkingDirectory={{ proxy_stack_mtproxy_dir }}
+      ExecStart={{ proxy_stack_mtproxy_dir }}/objs/bin/mtproto-proxy -u nobody -p {{ proxy_stack_mtproxy_port }} -H {{ proxy_stack_mtproxy_port }} -S {{ proxy_stack_mtproxy_secret_file_data.content | b64decode | trim }} --aes-pwd {{ proxy_stack_mtproxy_dir }}/objs/bin/proxy-secret {{ proxy_stack_mtproxy_dir }}/objs/bin/proxy-multi.conf -M 1
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+  no_log: true
+  notify: Restart MTProxy
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Enable and start MTProxy
+  ansible.builtin.systemd:
+    name: mtproxy.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Install Xray prerequisites
+  ansible.builtin.apt:
+    name:
+      - curl
+      - ca-certificates
+      - unzip
+    state: present
+    update_cache: false
+  when: proxy_stack_manage_xray | bool
+
+- name: Install Certbot for Xray TLS
+  ansible.builtin.apt:
+    name: certbot
+    state: present
+    update_cache: false
+  when: proxy_stack_manage_xray | bool
+
+- name: Check Xray TLS certificate
+  ansible.builtin.stat:
+    path: "{{ proxy_stack_xray_tls_cert }}"
+  register: proxy_stack_xray_tls_cert_stat
+  when: proxy_stack_manage_xray | bool
+
+- name: Obtain Xray TLS certificate
+  ansible.builtin.command: >-
+    certbot certonly --standalone --non-interactive --agree-tos
+    -m admin@our-world.ir -d open.our-world.ir --preferred-challenges http
+  when:
+    - proxy_stack_manage_xray | bool
+    - not proxy_stack_xray_tls_cert_stat.stat.exists
+
+- name: Prepare Xray TLS certificate directory
+  ansible.builtin.file:
+    path: /etc/xray/tls
+    state: directory
+    owner: xray
+    group: xray
+    mode: '0750'
+  when: proxy_stack_manage_xray | bool
+
+- name: Copy Xray TLS certificate and key
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    remote_src: true
+    owner: xray
+    group: xray
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: '/etc/letsencrypt/live/open.our-world.ir/fullchain.pem', dest: '/etc/xray/tls/fullchain.pem', mode: '0644' }
+    - { src: '/etc/letsencrypt/live/open.our-world.ir/privkey.pem', dest: '/etc/xray/tls/privkey.pem', mode: '0600' }
+  when: proxy_stack_manage_xray | bool
+
+- name: Check Xray binary
+  ansible.builtin.stat:
+    path: /usr/local/bin/xray
+  register: proxy_stack_xray_binary
+  when: proxy_stack_manage_xray | bool
+
+- name: Download Xray installer
+  ansible.builtin.get_url:
+    url: https://github.com/XTLS/Xray-install/raw/main/install-release.sh
+    dest: /var/tmp/xray-install-release.sh
+    mode: '0755'
+  when:
+    - proxy_stack_manage_xray | bool
+    - not proxy_stack_xray_binary.stat.exists
+
+- name: Install Xray
+  ansible.builtin.command: bash /var/tmp/xray-install-release.sh install
+  when:
+    - proxy_stack_manage_xray | bool
+    - not proxy_stack_xray_binary.stat.exists
+
+- name: Generate Xray UUID
+  ansible.builtin.shell: >-
+    if [ -s /usr/local/etc/xray/config.json ]; then
+      jq -r '.inbounds[0].settings.clients[0].id' /usr/local/etc/xray/config.json;
+    else
+      /usr/local/bin/xray uuid;
+    fi
+  args:
+    executable: /bin/bash
+  register: proxy_stack_xray_uuid
+  changed_when: false
+  when: proxy_stack_manage_xray | bool
+
+- name: Generate Xray Reality keys
+  ansible.builtin.command: /usr/local/bin/xray x25519
+  register: proxy_stack_xray_keys
+  changed_when: false
+  no_log: true
+  when: proxy_stack_manage_xray | bool
+
+- name: Generate Xray short ID
+  ansible.builtin.command: openssl rand -hex 8
+  register: proxy_stack_xray_short_id
+  changed_when: false
+  when: proxy_stack_manage_xray | bool
+
+- name: Install Xray VLESS Reality configuration
+  ansible.builtin.copy:
+    dest: /usr/local/etc/xray/config.json
+    owner: xray
+    group: xray
+    mode: '0640'
+    content: |
+      {
+        "log": {"loglevel": "warning"},
+        "inbounds": [{
+          "tag": "vless-reality-in",
+          "listen": "0.0.0.0",
+          "port": {{ proxy_stack_xray_port }},
+          "protocol": "vless",
+          "settings": {"clients": [{"id": "{{ proxy_stack_xray_uuid.stdout | trim }}", "flow": "xtls-rprx-vision"}], "decryption": "none"},
+          "streamSettings": {"network": "raw", "security": "tls", "tlsSettings": {"serverName": "{{ proxy_stack_xray_sni }}", "certificates": [{"certificateFile": "{{ proxy_stack_xray_tls_cert }}", "keyFile": "{{ proxy_stack_xray_tls_key }}"}]}}
+        }],
+        "outbounds": [{"protocol": "freedom", "tag": "direct"}, {"protocol": "blackhole", "tag": "block"}]
+      }
+  no_log: true
+  notify: Restart Xray
+  when: proxy_stack_manage_xray | bool
+
+- name: Extract Xray Reality public key
+  ansible.builtin.set_fact:
+    proxy_stack_xray_public_key: >-
+      {{ ((proxy_stack_xray_keys.stdout_lines | select('search', 'PublicKey') | first | split(':') | last) | trim) }}
+  when: proxy_stack_manage_xray | bool
+
+- name: Validate Xray configuration
+  ansible.builtin.command: /usr/local/bin/xray run -test -config /usr/local/etc/xray/config.json
+  changed_when: false
+  when: proxy_stack_manage_xray | bool
+
+- name: Enable and start Xray
+  ansible.builtin.systemd:
+    name: xray.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: proxy_stack_manage_xray | bool
+
+- name: Apply pending proxy service restarts before health checks
+  ansible.builtin.meta: flush_handlers
+
+- name: Show generated Xray client link
+  ansible.builtin.debug:
+    msg: >-
+      vless://{{ proxy_stack_xray_uuid.stdout | trim }}@open.our-world.ir:{{ proxy_stack_xray_port }}?encryption=none&flow=xtls-rprx-vision&security=tls&sni={{ proxy_stack_xray_sni }}&fp=chrome&type=tcp#open-our-world-vless-tls
+  when: proxy_stack_manage_xray | bool
+
+- name: Show generated MTProxy client link
+  ansible.builtin.shell: >-
+    printf 'tg://proxy?server=open.our-world.ir&port=%s&secret=%s' '{{ proxy_stack_mtproxy_port }}' "$(tr -d '\n' < '{{ proxy_stack_mtproxy_secret_file }}')"
+  args:
+    executable: /bin/bash
+  register: proxy_stack_mtproxy_link
+  changed_when: false
+  no_log: true
+  when: proxy_stack_manage_mtproxy | bool
+
+- name: Print MTProxy client link
+  ansible.builtin.debug:
+    msg: "{{ proxy_stack_mtproxy_link.stdout }}"
+  when: proxy_stack_manage_mtproxy | bool
+
 - name: Verify required services
   ansible.builtin.systemd:
     name: "{{ item }}"
@@ -88,9 +445,42 @@
   loop: "{{ proxy_stack_ports }}"
   when:
     - proxy_stack_manage_firewall | bool
-    - item.name in ['openvpn', 'xray_reality', 'mtproto', 'whatsapp_proxy']
+    - item.name in ['openvpn', 'xray_reality', 'xray_tls', 'mtproto', 'whatsapp_proxy', 'whatsapp_media', 'whatsapp_media_alt', 'acme_http']
 
 - name: Persist firewall rules
   ansible.builtin.command: netfilter-persistent save
   changed_when: true
   when: proxy_stack_manage_firewall | bool
+
+- name: Create local proxy output directory
+  ansible.builtin.file:
+    path: "{{ playbook_dir }}/../outputs/proxy-stack"
+    state: directory
+    mode: '0700'
+  delegate_to: localhost
+  become: false
+
+- name: Write local proxy client configuration output
+  ansible.builtin.copy:
+    dest: "{{ playbook_dir }}/../outputs/proxy-stack/{{ inventory_hostname }}-client-configs.txt"
+    mode: '0600'
+    content: |
+      Nima Proxy Client Configurations
+      Generated: {{ ansible_date_time.iso8601 }}
+      Server: open.our-world.ir
+
+      [Xray / VLESS Reality]
+      {{ 'vless://' ~ proxy_stack_xray_uuid.stdout | trim ~ '@open.our-world.ir:' ~ proxy_stack_xray_port ~ '?encryption=none&flow=xtls-rprx-vision&security=tls&sni=' ~ proxy_stack_xray_sni ~ '&fp=chrome&type=tcp#open-our-world-vless-tls' if proxy_stack_manage_xray else 'Not managed' }}
+
+      [Telegram MTProxy]
+      {{ proxy_stack_mtproxy_link.stdout if proxy_stack_manage_mtproxy else 'Not managed' }}
+
+      [WhatsApp Proxy]
+      Host: open.our-world.ir
+      Main port: {{ proxy_stack_whatsapp_port }}
+      Media port: 587
+      Username: none
+      Password: none
+  delegate_to: localhost
+  become: false
+  no_log: true

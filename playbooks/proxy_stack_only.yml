@@ -1,0 +1,8 @@
+---
+- name: Deploy and verify proxy stack only
+  hosts: proxy_servers
+  become: true
+  gather_facts: true
+  roles:
+    - role: nima.platform.proxy_stack
+      tags: [proxy_stack]

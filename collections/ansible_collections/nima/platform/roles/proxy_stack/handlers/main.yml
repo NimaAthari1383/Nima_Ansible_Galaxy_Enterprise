@@ -1,0 +1,17 @@
+---
+- name: Restart MTProxy
+  ansible.builtin.systemd:
+    name: mtproxy.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart Xray
+  ansible.builtin.systemd:
+    name: xray.service
+    state: restarted
+    daemon_reload: true
+
+- name: Restart systemd-resolved
+  ansible.builtin.systemd:
+    name: systemd-resolved.service
+    state: restarted

@@ -77,3 +77,25 @@ groups:
         annotations:
           summary: "GitLab container restarted recently"
           description: "The GitLab Omnibus container start time changed in the last 15 minutes. Check container and application logs."
+
+      - alert: GitLabCertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry{job="gitlab-http"} - time() < 30 * 24 * 3600
+        for: 1h
+        labels:
+          severity: warning
+          server: git-srv-1
+          service: tls
+        annotations:
+          summary: "GitLab TLS certificate expires within 30 days"
+          description: "Check the certificate renewal for the GitLab web and registry endpoints."
+
+      - alert: GitLabCertificateExpiresCritical
+        expr: probe_ssl_earliest_cert_expiry{job="gitlab-http"} - time() < 14 * 24 * 3600
+        for: 1h
+        labels:
+          severity: critical
+          server: git-srv-1
+          service: tls
+        annotations:
+          summary: "GitLab TLS certificate expires within 14 days"
+          description: "Renew the GitLab certificate urgently to prevent web and registry TLS failures."

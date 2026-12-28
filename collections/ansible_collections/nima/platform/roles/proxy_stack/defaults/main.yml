@@ -6,3 +6,14 @@ proxy_stack_ports: []
 proxy_stack_admin_cidrs: []
 proxy_stack_http_proxy_client_cidrs: []
 proxy_stack_socks_client_cidrs: []
+proxy_stack_manage_mtproxy: false
+proxy_stack_mtproxy_dir: /opt/MTProxy
+proxy_stack_mtproxy_port: 2398
+proxy_stack_mtproxy_secret_file: /etc/mtproxy/secret
+proxy_stack_manage_xray: false
+proxy_stack_xray_port: 443
+proxy_stack_xray_sni: www.cloudflare.com
+proxy_stack_manage_whatsapp: false
+proxy_stack_whatsapp_port: 8443
+proxy_stack_xray_tls_cert: /etc/xray/tls/fullchain.pem
+proxy_stack_xray_tls_key: /etc/xray/tls/privkey.pem

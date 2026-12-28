@@ -1,19 +1,28 @@
 ---
+# The proxy host must bootstrap without consuming its own proxy endpoint.
+linux_baseline_manage_apt_proxy: false
+apt_proxy: false
+
 # Safe defaults. Put actual values in an ignored/Vault file.
-proxy_stack_manage_firewall: false
+proxy_stack_manage_firewall: true
 proxy_stack_verify_services: true
+proxy_stack_manage_mtproxy: true
+proxy_stack_manage_xray: true
+proxy_stack_manage_whatsapp: true
+proxy_stack_xray_port: 443
+proxy_stack_xray_sni: open.our-world.ir
+proxy_stack_whatsapp_port: 8443
 proxy_stack_required_services:
   - xray.service
   - mtproxy.service
-  - openvpn-server@parspack.service
   - docker.service
 proxy_stack_ports:
   - { proto: tcp, port: 8090, name: ssh }
-  - { proto: tcp, port: 1194, name: openvpn }
-  - { proto: tcp, port: 8443, name: xray_reality }
-  - { proto: tcp, port: 3128, name: http_proxy }
-  - { proto: tcp, port: 1080, name: socks5 }
   - { proto: tcp, port: 2398, name: mtproto }
+  - { proto: tcp, port: 443, name: xray_tls }
+  - { proto: tcp, port: 8443, name: whatsapp_proxy }
+  - { proto: tcp, port: 587, name: whatsapp_media }
+  - { proto: tcp, port: 7777, name: whatsapp_media_alt }
   - { proto: tcp, port: 443, name: whatsapp_proxy }
 
 # Add management and approved proxy-client CIDRs before enabling the firewall.

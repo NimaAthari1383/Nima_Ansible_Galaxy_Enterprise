@@ -1,6 +1,6 @@
 ---
 gitlab_stack_dir: /opt/services/gitlab
-gitlab_image: gitlab/gitlab-ce:19.1.1-ce.0
+gitlab_image: gitlab/gitlab-ce:19.2.11-ce.0
 gitlab_domain: git.example.com
 gitlab_registry_domain: "{{ gitlab_domain }}"
 gitlab_external_url: "https://{{ gitlab_domain }}"

@@ -1,0 +1,123 @@
+groups:
+  - name: monlog-self-health
+    rules:
+      - alert: MonlogCoreTargetDown
+        expr: up{job=~"node-exporter-private|cadvisor-private|prometheus|loki|grafana|alertmanager|blackbox-exporter|pushgateway|traefik|promtail"} == 0
+        for: 3m
+        labels:
+          severity: critical
+          server: monlog-srv-1
+          service: monitoring
+        annotations:
+          summary: "A core monitoring component is not scrapeable"
+          description: "Prometheus target {{ $labels.job }} ({{ $labels.instance }}) is down. Check its container, network and metrics endpoint."
+
+      - alert: MonlogRootFilesystemLow
+        expr: node_filesystem_avail_bytes{job="node-exporter-private",mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{job="node-exporter-private",mountpoint="/",fstype!~"tmpfs|overlay"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: host
+        annotations:
+          summary: "Monlog root filesystem has less than 10% free"
+          description: "Check Prometheus TSDB, Loki chunks, Docker images and log retention before the disk fills."
+
+      - alert: MonlogMemoryAvailableLow
+        expr: node_memory_MemAvailable_bytes{job="node-exporter-private"} / node_memory_MemTotal_bytes{job="node-exporter-private"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: host
+        annotations:
+          summary: "Monlog has less than 10% available memory"
+          description: "Review Prometheus, Loki and cAdvisor memory use and host swap activity."
+
+      - alert: MonlogCpuBusyHigh
+        expr: 1 - avg(rate(node_cpu_seconds_total{job="node-exporter-private",mode="idle"}[5m])) > 0.90
+        for: 15m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: host
+        annotations:
+          summary: "Monlog CPU has remained above 90% busy"
+          description: "Check the busiest monitoring containers and recent query or ingestion load."
+
+      - alert: MonlogSystemdUnitsFailed
+        expr: monlog_systemd_failed_units{job="node-exporter-private"} > 0
+        for: 5m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: systemd
+        annotations:
+          summary: "One or more systemd units failed on Monlog"
+          description: "Inspect the monlog_systemd_unit_state metric and systemctl status for failed units."
+
+      - alert: MonlogPrometheusConfigReloadFailed
+        expr: prometheus_config_last_reload_successful{job="prometheus"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          server: monlog-srv-1
+          service: prometheus
+        annotations:
+          summary: "Prometheus rejected its latest configuration"
+          description: "Check Prometheus logs and validate the mounted configuration with promtool."
+
+      - alert: MonlogPrometheusRuleEvaluationFailures
+        expr: increase(prometheus_rule_evaluation_failures_total{job="prometheus"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: prometheus
+        annotations:
+          summary: "Prometheus rule evaluation failed"
+          description: "Inspect the failing rule group and Prometheus logs."
+
+      - alert: MonlogPromtailDroppedEntries
+        expr: sum(rate(promtail_dropped_entries_total{job="promtail"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: logging
+        annotations:
+          summary: "Promtail is dropping log entries from Monlog"
+          description: "Check Loki availability, push responses and Promtail positions/logs."
+
+      - alert: MonlogLokiDiscardingSamples
+        expr: sum(rate(loki_discarded_samples_total{job="loki"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: loki
+        annotations:
+          summary: "Loki is discarding log samples"
+          description: "Check Loki ingestion limits, stream labels and recent ingestion errors."
+
+      - alert: MonlogAlertmanagerNotificationFailures
+        expr: sum(rate(alertmanager_notifications_failed_total{job="alertmanager"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: alerting
+        annotations:
+          summary: "Alertmanager notifications are failing"
+          description: "Check the configured receiver, network and notification integration status."
+
+      - alert: MonlogTraefikHttp5xxHigh
+        expr: sum(rate(traefik_entrypoint_requests_total{job="traefik",code=~"5.."}[5m])) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+          server: monlog-srv-1
+          service: traefik
+        annotations:
+          summary: "Monlog Traefik is returning sustained HTTP 5xx responses"
+          description: "Review affected routers and upstream monitoring services."

@@ -96,6 +96,180 @@
         - "{{ monitoring_stack_dir }}/compose.yml"
         - "{{ loki_stack_dir }}/compose.yml"
 
+    - name: Enable the complete cAdvisor metric set on monlog
+      ansible.builtin.lineinfile:
+        path: "{{ monitoring_stack_dir }}/compose.yml"
+        regexp: '^\s*-\s*--disable_metrics=disk,udp,percpu\s*$'
+        state: absent
+
+    - name: Ensure systemd metrics textfile directory exists
+      ansible.builtin.file:
+        path: "{{ monitoring_stack_dir }}/node-exporter/textfile"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install systemd unit metrics collector
+      ansible.builtin.copy:
+        src: files/monlog_systemd_metrics.py
+        dest: /usr/local/sbin/monlog-systemd-metrics
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Schedule systemd service state metrics
+      ansible.builtin.copy:
+        dest: "{{ item.path }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: "{{ item.content }}"
+      loop:
+        - path: /etc/systemd/system/monlog-systemd-metrics.service
+          content: |
+            [Unit]
+            Description=Export systemd service states for Prometheus
+
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/monlog-systemd-metrics
+        - path: /etc/systemd/system/monlog-systemd-metrics.timer
+          content: |
+            [Unit]
+            Description=Refresh systemd service metrics every minute
+
+            [Timer]
+            OnBootSec=30s
+            OnUnitActiveSec=1min
+            AccuracySec=10s
+            Unit=monlog-systemd-metrics.service
+
+            [Install]
+            WantedBy=timers.target
+
+    - name: Enable periodic systemd service metrics
+      ansible.builtin.systemd_service:
+        name: monlog-systemd-metrics.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
+    - name: Publish initial systemd service metrics
+      ansible.builtin.command:
+        cmd: /usr/local/sbin/monlog-systemd-metrics
+      changed_when: false
+
+    - name: Back up Traefik static configuration before enabling metrics
+      ansible.builtin.copy:
+        src: /opt/services/traefik/traefik.yml
+        dest: /opt/services/traefik/traefik.yml.before-monlog-metrics
+        remote_src: true
+        force: false
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Add an internal Traefik metrics entrypoint
+      ansible.builtin.lineinfile:
+        path: /opt/services/traefik/traefik.yml
+        line: "  metrics:"
+        insertafter: '^entryPoints:$'
+        regexp: '^  metrics:$'
+      register: monlog_traefik_entrypoint
+
+    - name: Set Traefik metrics listener address
+      ansible.builtin.lineinfile:
+        path: /opt/services/traefik/traefik.yml
+        line: '    address: ":8082"'
+        insertafter: '^  metrics:$'
+        regexp: '^    address: ":8082"$'
+      register: monlog_traefik_listener
+
+    - name: Enable Prometheus metrics in Traefik
+      ansible.builtin.blockinfile:
+        path: /opt/services/traefik/traefik.yml
+        marker: "# {mark} ANSIBLE MONLOG PROMETHEUS METRICS"
+        insertbefore: '^providers:'
+        block: |
+          metrics:
+            prometheus:
+              entryPoint: metrics
+              addEntryPointsLabels: true
+              addServicesLabels: false
+      register: monlog_traefik_metrics_config
+
+    - name: Validate Traefik Compose configuration
+      ansible.builtin.command:
+        cmd: docker compose config --quiet
+        chdir: /opt/services/traefik
+      changed_when: false
+
+    - name: Check whether Traefik metrics are already available
+      ansible.builtin.command:
+        cmd: docker exec prometheus wget -q -O /dev/null --timeout=3 http://traefik:8082/metrics
+      register: monlog_traefik_metrics_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Restart Traefik to activate its metrics endpoint
+      ansible.builtin.command:
+        cmd: docker compose restart traefik
+        chdir: /opt/services/traefik
+      changed_when: true
+      when: >-
+        monlog_traefik_entrypoint is changed or
+        monlog_traefik_listener is changed or
+        monlog_traefik_metrics_config is changed or
+        monlog_traefik_metrics_probe.rc != 0
+
+    - name: Wait for the internal Traefik metrics endpoint
+      ansible.builtin.command:
+        cmd: docker exec prometheus wget -q -O /dev/null --timeout=5 http://traefik:8082/metrics
+      register: monlog_traefik_metrics_ready
+      until: monlog_traefik_metrics_ready.rc == 0
+      retries: 12
+      delay: 5
+      changed_when: false
+
+    - name: Remove the obsolete Alloy scrape target on monlog
+      ansible.builtin.replace:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        regexp: '(?ms)^- job_name: alloy\n.*?(?=^- job_name:|\Z)'
+        replace: ''
+      register: monlog_remove_alloy_scrape
+
+    - name: Scrape Promtail's own metrics
+      ansible.builtin.blockinfile:
+        path: "{{ monitoring_stack_dir }}/prometheus/prometheus.yml"
+        marker: "# {mark} ANSIBLE MONLOG PROMTAIL SCRAPE"
+        insertafter: EOF
+        block: |
+          - job_name: promtail
+            static_configs:
+              - targets: [promtail:9080]
+                labels:
+                  server: monlog-srv-1
+                  service: log-shipper
+      register: monlog_promtail_scrape
+
+    - name: Install monlog self-monitoring rules
+      ansible.builtin.copy:
+        src: files/monlog-server.rules
+        dest: "{{ monitoring_stack_dir }}/prometheus/alerts/monlog-server.rules"
+        owner: root
+        group: root
+        mode: "0644"
+      register: monlog_self_rules
+
+    - name: Install monlog self-monitoring dashboard
+      ansible.builtin.copy:
+        src: files/MonlogServerOverview.json
+        dest: "{{ monitoring_stack_dir }}/grafana/dashboards-generated/MonlogServerOverview.json"
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: Validate Prometheus stack compose
       ansible.builtin.command:
         cmd: docker compose --env-file .env config --quiet
@@ -121,6 +295,47 @@
         'Started' in loki_compose_up.stdout or
         'Recreated' in loki_compose_up.stdout or
         'Created' in loki_compose_up.stdout
+
+    - name: Validate monlog self-monitoring rules
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check rules /etc/prometheus/alerts/monlog-server.rules
+      changed_when: false
+
+    - name: Validate Prometheus configuration after adding monlog metrics
+      ansible.builtin.command:
+        cmd: docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+      changed_when: false
+
+    - name: Reload Prometheus after adding monlog self-monitoring
+      ansible.builtin.command:
+        cmd: docker kill --signal=HUP prometheus
+      changed_when: true
+      when: >-
+        monlog_remove_alloy_scrape is changed or
+        monlog_promtail_scrape is changed or
+        monlog_self_rules is changed
+
+    - name: Wait for monlog internal scrape targets
+      ansible.builtin.command:
+        cmd: >-
+          docker exec prometheus promtool query instant
+          http://127.0.0.1:9090 'up{job="{{ item }}"}'
+      loop:
+        - node-exporter-private
+        - cadvisor-private
+        - prometheus
+        - loki
+        - grafana
+        - alertmanager
+        - blackbox-exporter
+        - pushgateway
+        - traefik
+        - promtail
+      register: monlog_scrape_checks
+      until: monlog_scrape_checks.rc == 0 and 'up{' in monlog_scrape_checks.stdout and '=> 1' in monlog_scrape_checks.stdout
+      retries: 12
+      delay: 5
+      changed_when: false
 
     - name: Read monitoring compose status
       ansible.builtin.command:
